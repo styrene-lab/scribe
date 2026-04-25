@@ -1,0 +1,21 @@
+[extension]
+name = "scribe"
+version = "0.1.0"
+sdk_version = "0.15"
+description = "Forge sync engine — bidirectional issue/task sync, engagement tracking, multi-forge coordination"
+
+[runtime]
+type = "native"
+binary = "target/release/scribe-agent"
+
+[startup]
+ping_method = "get_tools"
+timeout_ms = 5000
+
+[secrets]
+required = []
+optional = [
+    "GITHUB_TOKEN",
+    "SCRIBE_GITHUB_CLIENT_ID",
+    "FORGEJO_TOKEN",
+]

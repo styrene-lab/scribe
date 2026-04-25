@@ -1,0 +1,24 @@
+[package]
+name = "scribe-agent"
+description = "Omegon extension — forge-aware tools for AI agents"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "scribe-agent"
+path = "src/main.rs"
+
+[dependencies]
+scribe.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+tracing.workspace = true
+omegon-extension = { path = "../../../omegon/core/crates/omegon-extension" }
+async-trait = "0.1"
+styrene-secrets.workspace = true

@@ -1,0 +1,27 @@
+# Scribe — forge sync engine for Omegon
+#
+# Install: omegon extension install https://github.com/styrene-lab/scribe
+# Setup:   scribe-agent setup
+# Auth:    scribe-agent auth github
+
+[extension]
+name = "scribe"
+version = "0.1.0"
+sdk_version = "0.15"
+description = "Forge sync engine — bidirectional issue/task sync with GitHub, Forgejo, and GitLab. OAuth2 auth, git credential helper, optional codex vault integration."
+
+[runtime]
+type = "native"
+binary = "target/release/scribe-agent"
+
+[startup]
+ping_method = "get_tools"
+timeout_ms = 5000
+
+[secrets]
+required = []
+optional = [
+    "GITHUB_TOKEN",
+    "SCRIBE_GITHUB_CLIENT_ID",
+    "FORGEJO_TOKEN",
+]

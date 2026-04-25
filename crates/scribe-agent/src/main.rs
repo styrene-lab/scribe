@@ -1,0 +1,279 @@
+mod extension;
+
+use omegon_extension::Extension;
+use styrene_secrets::ExposeSecret;
+
+#[tokio::main]
+async fn main() {
+    let args: Vec<String> = std::env::args().collect();
+
+    match args.get(1).map(|s| s.as_str()) {
+        Some("setup") => {
+            if let Err(e) = run_setup().await {
+                eprintln!("scribe setup error: {e:#}");
+                std::process::exit(1);
+            }
+        }
+
+        Some("auth") => {
+            let forge = args.get(2).map(|s| s.as_str()).unwrap_or("github");
+            if let Err(e) = run_auth(forge).await {
+                eprintln!("scribe auth error: {e:#}");
+                std::process::exit(1);
+            }
+        }
+
+        Some("credential-helper") => {
+            let operation = args.get(2).map(|s| s.as_str()).unwrap_or("get");
+            let token_store = scribe::auth::TokenStore::new(
+                &scribe::auth::TokenStore::default_path(),
+            );
+            if let Err(e) = scribe::credential::handle_credential(operation, &token_store).await {
+                eprintln!("scribe credential-helper error: {e:#}");
+                std::process::exit(1);
+            }
+        }
+
+        Some("token-status") => {
+            let store = scribe::auth::TokenStore::new(
+                &scribe::auth::TokenStore::default_path(),
+            );
+            match store.list_hosts() {
+                Ok(hosts) => {
+                    if hosts.is_empty() {
+                        println!("No stored tokens. Run: scribe-agent auth github");
+                    } else {
+                        println!("Stored tokens:");
+                        for host in &hosts {
+                            let status = match store.get_stored_token(host) {
+                                Ok(Some(t)) if t.is_expired() => "expired",
+                                Ok(Some(_)) => "valid",
+                                _ => "error",
+                            };
+                            println!("  {host}: {status}");
+                        }
+                    }
+                }
+                Err(e) => eprintln!("error: {e:#}"),
+            }
+        }
+
+        Some("help") | Some("--help") | Some("-h") => {
+            print_help();
+        }
+
+        Some("--mcp") => {
+            // MCP server mode — compatible with Claude Code, Cursor, etc.
+            // In MCP mode, secrets come from env vars (MCP has no secret delivery).
+            let ext = extension::ScribeExtension::new();
+
+            // Bootstrap secrets — MCP doesn't have bootstrap_secrets RPC.
+            // Try styrene-secrets store first (encrypted, keychain-backed),
+            // then fall back to conventional env vars.
+            let mut env_secrets = std::collections::HashMap::new();
+            for (store_key, env_var) in [
+                ("forge.github.token", "GITHUB_TOKEN"),
+                ("forge.forgejo.token", "FORGEJO_TOKEN"),
+            ] {
+                if let Ok(val) = styrene_secrets::resolve_or_env(store_key, env_var) {
+                    let token = String::from_utf8_lossy(val.expose_secret()).into_owned();
+                    env_secrets.insert(env_var.to_string(), token);
+                }
+            }
+            if !env_secrets.is_empty() {
+                let secrets_json = serde_json::to_value(&env_secrets).unwrap();
+                let _ = ext.handle_rpc("bootstrap_secrets", secrets_json).await;
+            }
+
+            omegon_extension::mcp_shim::serve_mcp(ext)
+                .await
+                .expect("scribe MCP server failed");
+        }
+
+        Some("--rpc") | _ => {
+            // Default: run as omegon extension (JSON-RPC over stdio, v2 bidirectional)
+            omegon_extension::serve_v2(extension::ScribeExtension::new())
+                .await
+                .expect("scribe extension failed");
+        }
+    }
+}
+
+fn print_help() {
+    println!("scribe-agent — forge sync engine for omegon");
+    println!();
+    println!("USAGE:");
+    println!("  scribe-agent                     Run as omegon extension (default, v2 protocol)");
+    println!("  scribe-agent --rpc               Run as omegon extension (explicit)");
+    println!("  scribe-agent --mcp               Run as MCP server (Claude Code, Cursor, etc.)");
+    println!("  scribe-agent setup               Interactive first-time setup");
+    println!("  scribe-agent auth <forge>        Authenticate with a forge (github, forgejo)");
+    println!("  scribe-agent token-status        Show stored authentication tokens");
+    println!("  scribe-agent credential-helper   Git credential helper (called by git)");
+    println!("  scribe-agent help                Show this help");
+    println!();
+    println!("MCP MODE (Claude Code / Cursor / Windsurf):");
+    println!("  Add to your MCP config:");
+    println!("  {{");
+    println!("    \"mcpServers\": {{");
+    println!("      \"scribe\": {{");
+    println!("        \"command\": \"scribe-agent\",");
+    println!("        \"args\": [\"--mcp\"]");
+    println!("      }}");
+    println!("    }}");
+    println!("  }}");
+    println!();
+    println!("  Note: In MCP mode, set GITHUB_TOKEN as an environment variable.");
+    println!("  MCP does not support omegon's secure secret delivery.");
+    println!();
+    println!("SETUP (Omegon mode):");
+    println!("  1. omegon extension install https://github.com/styrene-lab/scribe");
+    println!("  2. scribe-agent setup");
+    println!("  3. Ask your agent to list issues or sync");
+}
+
+async fn run_setup() -> anyhow::Result<()> {
+    let data_dir = scribe::runtime::ScribeRuntime::default_data_dir();
+    let config_path = data_dir.join("scribe.toml");
+
+    println!("Scribe setup");
+    println!("────────────");
+    println!();
+
+    // Check if config already exists
+    if config_path.exists() {
+        println!("Config found: {}", config_path.display());
+        let config = scribe::store::ScribeConfig::load(&config_path)?;
+        println!("  Forges: {}", config.forges.len());
+        println!("  Engagements: {}", config.engagements.len());
+        println!();
+    } else {
+        println!("No config found. Creating: {}", config_path.display());
+        println!();
+    }
+
+    // Check for GitHub token
+    let token_store = scribe::auth::TokenStore::new(
+        &scribe::auth::TokenStore::default_path(),
+    );
+    let has_github = token_store.get_token("github.com")?.is_some()
+        || std::env::var("GITHUB_TOKEN").is_ok();
+
+    if has_github {
+        println!("[ok] GitHub authentication configured");
+    } else {
+        println!("[!!] No GitHub token found");
+        println!();
+        println!("  Option A: Set GITHUB_TOKEN environment variable");
+        println!("    export GITHUB_TOKEN=ghp_your_token_here");
+        println!();
+        println!("  Option B: OAuth2 device flow (recommended)");
+        println!("    SCRIBE_GITHUB_CLIENT_ID=your_app_id scribe-agent auth github");
+        println!();
+        println!("  Option C: Add to omegon secrets (keyring)");
+        println!("    Add to ~/.omegon/secrets.json:");
+        println!("    {{ \"GITHUB_TOKEN\": \"keyring:github-token\" }}");
+        println!();
+    }
+
+    // Write default config if missing
+    if !config_path.exists() {
+        let default_config = r#"# Scribe configuration
+# Docs: https://github.com/styrene-lab/scribe/blob/main/docs/architecture.md
+
+# ── Forge endpoints ─────────────────────────────────────────────────────────
+
+[[forges]]
+id = "github"
+kind = "github"
+base_url = "https://api.github.com"
+token_secret = "GITHUB_TOKEN"
+
+# ── Engagements ─────────────────────────────────────────────────────────────
+# Uncomment and edit to track repos:
+#
+# [[engagements]]
+# name = "my-project"
+# status = "active"
+#
+# [engagements.forge]
+# id = "github"
+# kind = "github"
+# base_url = "https://api.github.com"
+# token_secret = "GITHUB_TOKEN"
+#
+# [[engagements.repos]]
+# forge_org = "your-org"
+# forge_repo = "your-repo"
+# sync_issues = true
+# # Optional: connect to a codex vault
+# # codex_vault_root = "/path/to/your/codex-vault"
+# # codex_project_sub_path = ".codex/projects/your-repo"
+"#;
+        std::fs::create_dir_all(&data_dir)?;
+        std::fs::write(&config_path, default_config)?;
+        println!();
+        println!("Default config written to: {}", config_path.display());
+        println!("Edit it to add your repos and engagements.");
+    }
+
+    // Show git credential helper setup
+    println!();
+    println!("Git credential helper (for HTTPS push/pull):");
+    println!("  git config --global credential.https://github.com.helper \\");
+    println!("    '!scribe-agent credential-helper'");
+
+    println!();
+    println!("Done. Your agent can now use scribe tools:");
+    println!("  scribe_list_issues, scribe_create_issue, scribe_sync_issues");
+
+    Ok(())
+}
+
+async fn run_auth(forge: &str) -> anyhow::Result<()> {
+    let token_store = scribe::auth::TokenStore::new(
+        &scribe::auth::TokenStore::default_path(),
+    );
+
+    let client_id = match forge {
+        "github" => {
+            std::env::var("SCRIBE_GITHUB_CLIENT_ID").unwrap_or_else(|_| {
+                eprintln!("Set SCRIBE_GITHUB_CLIENT_ID to your GitHub OAuth App client ID.");
+                eprintln!();
+                eprintln!("Create one at: https://github.com/settings/applications/new");
+                eprintln!("  Application name: scribe");
+                eprintln!("  Homepage URL:     https://github.com/styrene-lab/scribe");
+                eprintln!("  Device flow:      enabled");
+                eprintln!("  Callback URL:     (leave blank)");
+                eprintln!();
+                eprintln!("Or use a personal access token instead:");
+                eprintln!("  export GITHUB_TOKEN=ghp_your_token_here");
+                std::process::exit(1);
+            })
+        }
+        other => {
+            anyhow::bail!("unknown forge: {other}. Supported: github");
+        }
+    };
+
+    let config = scribe::auth::device_flow::DeviceFlowConfig::github(&client_id);
+
+    let _token = scribe::auth::device_flow::run_device_flow(
+        &config,
+        &token_store,
+        |device| {
+            println!();
+            println!("  Open: {}", device.verification_uri);
+            println!("  Enter code: {}", device.user_code);
+            println!();
+            println!("  Waiting for authorization...");
+        },
+    )
+    .await?;
+
+    println!();
+    println!("Authenticated with github.com");
+    println!("Token stored at: {}", scribe::auth::TokenStore::default_path().display());
+
+    Ok(())
+}
