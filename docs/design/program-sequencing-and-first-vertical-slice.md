@@ -10,8 +10,12 @@ status = "exploring"
 issue_type = "design"
 priority = 0
 parent = "12310d63-358d-424c-a679-0f4dcde22ac5"
-dependencies = []
-open_questions = []
+dependencies = ["558e2f46-63d5-4b59-9b00-9090c2325ec4", "38a451a8-34b3-4891-a277-4f6b1ab735ac", "ffc9b33a-5402-46ad-9525-a7a8ee1e0bff", "80baa185-9b1d-4886-9eb8-0aa9c5a65b02"]
+open_questions = [
+  "What current Scribe installation data must survive the first incompatible release?",
+  "Which upstream `styrene-work` contract changes block the slice and which can follow it?",
+  "What release gate authorizes enabling provider mutations?",
+]
 +++
 
 ## Overview
@@ -37,12 +41,102 @@ Convert the design program into an evidence-driven delivery sequence with explic
 - **Finding 3:** Bidirectional mirroring should not be on the MVP critical path unless dogfood proves link-only federation insufficient.
 - **Finding 4:** A read-only vertical slice is necessary but insufficient as the final milestone; one guarded mutation must eventually prove authority routing.
 
+## Delivery decision
+
+The first vertical slice is **Forgejo-first, read-only, single-workspace, and issue-focused**, deployed as one Scribe service with an embedded browser UI and SQLite state on Styrene Hub.
+
+It proves this complete path:
+
+```text
+Forgejo installation + selected repositories
+  → authenticated reconciliation
+  → immutable styrene-work observations
+  → workspace-scoped current projection
+  → Scribe HTTP query API
+  → Workbench Attention + Engagement detail
+  → native Forgejo deep link
+```
+
+This slice deliberately does **not** copy issues into Scribe-owned tasks, write Flynt files, mutate Forgejo, mirror Git repositories, or ingest GitHub.
+
+### Dogfood fixture
+
+Use the Styrene Forge workspace itself:
+
+- Workspace: `styrene-lab`
+- Initial engagement: **Scribe Workbench MVP**
+- Repositories: `scribe`, `styrene-work`, and `styrene-hub`
+- Primary persona: maintainer coordinating a cross-repository delivery
+- Primary job: identify the engagement’s current issues, blocked/stale work, source freshness, and native location without visiting each repository separately
+
+The fixture must include seeded Forgejo issues because the public GitHub repositories currently have no Scribe or Styrene Work issues. Acceptance cannot depend on an empty-state demo.
+
+### Slice acceptance criteria
+
+1. A workspace administrator can configure one Forgejo installation and bind the three repositories without storing a raw token in application tables.
+2. Reconciliation is idempotent, paginated, bounded by timeout, and records per-source success, failure, cursor/watermark, observed time, and rate-limit state.
+3. Provider issues retain native ID, URL, state, author/assignee identity, labels, revision evidence, and repository authority in `styrene-work` observations.
+4. Restarting Scribe rebuilds or restores the same current projection without duplicating observations.
+5. The API returns a workspace-scoped engagement view and stable paginated work query with explicit source freshness and warnings.
+6. The Workbench shows Attention and Engagement detail, including why each item is highlighted, and links to Forgejo for native operations.
+7. A Forgejo outage preserves last-known-good data, marks it stale, and does not present an empty workspace as current truth.
+8. Revoking repository access removes the repository from subsequent authorized projections and its searchable content within a measured bound.
+9. Backup and restore reproduce the workspace, installation metadata, engagement bindings, observations, and projection on the Hub deployment.
+10. Logs and metrics expose correlation IDs and health without leaking issue bodies, repository credentials, webhook payloads, or private titles.
+
+### First mutation proof
+
+Mutation is a separate gate after the read-only slice. The first command will be **Forgejo issue state transition** with:
+
+- human actor and workspace authorization,
+- current provider permission check,
+- expected revision,
+- idempotency key and mutation fingerprint,
+- persisted pending/indeterminate state,
+- read-after-write reconciliation,
+- audit correlation from UI command to resulting observation.
+
+No bulk, cross-authority, assignment, relation, comment, or mirroring mutation ships in this gate.
+
+### Explicit v0.1 exclusions
+
+- GitHub and GitLab ingestion
+- Pull requests, reviews, checks, releases, and deployments
+- Bidirectional issue synchronization or Git repository mirroring
+- Flynt task materialization
+- Omegon execution ingestion or agent-initiated mutation
+- Notifications and external delivery channels
+- Custom workflows, arbitrary fields, configurable ranking formulas, and portfolio planning
+- PostgreSQL, multiple workers, high availability, and hosted multi-tenancy
+- Provider comments, attachments, reactions, and code search
+
+### Milestone gates
+
+| Gate | Deliverable | Exit evidence |
+|---|---|---|
+| 0 | Legacy disposition and product boundary | No unidentified consumer blocks a clean break; obsolete Codex path leaves default build. |
+| 1 | Minimal upstream contracts | Concrete authority/installation identity, workspace scope, actor refs, tombstones, revision and source freshness fixtures in `styrene-work`. |
+| 2 | Domain and SQLite | Workspace, installation, binding, engagement, observation, cursor, and projection migrations with isolation/restart tests. |
+| 3 | Forgejo observation | Seeded fixture reconciles idempotently; stale/outage/access-revocation cases pass. |
+| 4 | Read API and projection | Stable query/cursor behavior and deterministic attention reasons pass contract tests. |
+| 5 | Browser slice | Primary workflow passes responsive/accessibility E2E tests against realistic seeded data. |
+| 6 | Hub dogfood | Backup/restore, restart, upgrade, metrics, and degraded-source drill pass on Brutus. |
+| 7 | Guarded mutation | One issue-state command passes conflict, timeout, replay, permission, and reconciliation tests. |
+
+GitHub support begins only after Gate 6; mirroring remains outside the plan until dogfood evidence demonstrates that observation plus native deep links is insufficient.
+
+## Resolved decisions
+
+- Forgejo-first and read-only is the initial slice.
+- The first UI workflow is Attention → Engagement → native issue.
+- `scribe`, `styrene-work`, and `styrene-hub` form the initial cross-repo fixture.
+- The service is a modular monolith with SQLite and one writer on Hub.
+- Provider mutation is separately gated and begins with one issue-state transition.
+- GitHub ingestion and mirroring are not v0.1 requirements.
+
 ## Open Questions
 
-- [assumption] The first vertical slice should be Forgejo-first and read-only.
-- Which real Styrene initiative and repositories will serve as the dogfood fixture?
 - What current Scribe installation data must survive the first incompatible release?
 - Which upstream `styrene-work` contract changes block the slice and which can follow it?
 - What release gate authorizes enabling provider mutations?
-- What is explicitly excluded from v0.1 Workbench?
 
