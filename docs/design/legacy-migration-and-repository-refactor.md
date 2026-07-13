@@ -24,7 +24,7 @@ Plan an incremental transformation that preserves useful code while retiring arc
 
 ## Inventory decisions
 
-- Keep/refactor: GitHub and Forgejo HTTP clients, OAuth device flow, token store, credential helper, engagement stable IDs, SQLite migration machinery, typed errors, security protections, and Omegon extension packaging.
+- Keep/refactor: GitHub and Forgejo HTTP clients, OAuth device flow, token store, credential helper, engagement stable IDs, migration testing patterns, typed errors, security protections, and Omegon extension packaging.
 - Rewrite: forge issue-only shared contract, issue↔task mapping center, request-driven runtime, configuration-only engagements, and sync database schema.
 - Isolate/deprecate: Codex task model dependency, task-file mapper, vault bridge, mtime conflict algorithm, and default `codex` feature.
 - Recast: `scribe-agent` as a client of the Scribe application API plus optional local/embedded mode.
@@ -63,7 +63,7 @@ Scribe will make a **clean architectural break with selective data import**, not
 - The current seven extension tools receive a time-bounded compatibility shim only if a real operator is identified before implementation starts; absent that evidence, they may change with the first Workbench release.
 - Existing `scribe.toml`, `sync.db`, and work logs are import sources. Import is one-way, dry-run capable, and backup-first. The new service does not dual-write the old schema.
 - Codex integration is removed from the default build immediately and then moved out of the core repository or deleted. Flynt owns repository-local forge/task materialization.
-- The existing Forgejo/GitHub clients, OAuth/token/credential logic, typed forge errors, stable engagement IDs, and SQLite migration tests are source material subject to extraction tests—not presumed stable APIs.
+- The existing Forgejo/GitHub clients, OAuth/token/credential logic, typed forge errors, stable engagement IDs, and migration-test patterns are source material subject to extraction tests—not presumed stable APIs.
 - The `styrene-forge` crate name is retired or renamed before a public Workbench SDK is published to avoid colliding with the Styrene Forge product identity.
 
 ### Module disposition

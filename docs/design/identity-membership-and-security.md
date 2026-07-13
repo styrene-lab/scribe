@@ -54,7 +54,7 @@ Scribe v0.x operates inside one Hub trust domain. Signum is the only interactive
 1. **Browser ↔ Scribe:** browser session established from Signum OIDC authorization-code flow with mandatory PKCE S256. Scribe uses secure, HTTP-only, SameSite cookies and server-side session records; access tokens are not stored in browser JavaScript.
 2. **Scribe ↔ Signum:** OIDC discovery/JWKS and token verification. Signum `sub` is the stable Scribe human identity key. Email, username, and display name are mutable profile attributes.
 3. **Scribe ↔ Forgejo:** one installation credential reference supplied through the Hub secret substrate. Provider actors are identified by immutable Forgejo numeric/user subjects when available; they are not automatically Scribe members.
-4. **Scribe ↔ storage:** SQLite and backups contain coordination data, retained provider observations, sessions, and audit evidence. Raw provider credentials and Signum administration tokens are never stored in application tables.
+4. **Scribe ↔ storage:** PostgreSQL and encrypted backup bundles contain coordination data, retained provider observations, sessions, and audit evidence. Raw provider credentials and Signum administration tokens are never stored in application tables.
 5. **Agent/service boundary:** no Omegon agent command authority in v0.1. Later service identity never inherits a human role through name, email, or identity linking.
 
 ### Membership and roles
@@ -108,7 +108,7 @@ Agent-initiated commands are excluded from v0.1. The future minimum contract is 
 | Public | Explicitly public repository names/URLs | Normal logs and export, subject to workspace policy |
 | Internal | Engagement titles, issue titles, labels, assignments, annotations | Authenticated workspace access; redact from metrics/logs by default |
 | Sensitive | Issue bodies, provider payloads, emails, actor links, audit detail, session metadata | Minimize retention; authorized detail/export only; never metric labels |
-| Secret | Provider tokens, OIDC client secret, cookie/signing keys, backup encryption keys, break-glass material | Secret substrate only; never SQLite, logs, exports, or API responses |
+| Secret | Provider tokens, OIDC client secret, cookie/signing keys, backup encryption keys, break-glass material | Secret substrate only; never PostgreSQL application tables, logs, exports, or API responses |
 
 Only Administrators may export complete workspace or audit data. Members may export a bounded view only after that capability is explicitly designed; it is absent in v0.1.
 

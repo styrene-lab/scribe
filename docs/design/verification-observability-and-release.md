@@ -32,7 +32,7 @@ Define how the workbench is proven correct and operated safely as it replaces th
 - Domain invariants and authorization tests.
 - `styrene-work` schema/fixture and adapter conformance tests.
 - Provider contract tests with recorded fixtures and live opt-in smoke tests.
-- SQLite migration, backup, restore, crash-recovery, and concurrency tests.
+- PostgreSQL migration, backup, removable-media import/restore, crash-recovery, lock, and concurrency tests.
 - Webhook replay/deduplication and job idempotency tests.
 - Command conflict and indeterminate-outcome tests.
 - API contract, compatibility, and security tests.

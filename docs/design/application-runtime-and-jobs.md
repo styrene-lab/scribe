@@ -36,7 +36,7 @@ Design the long-running Scribe backing service around immutable work projections
 - Durable job leases so a later multi-worker deployment does not duplicate work.
 - Graceful shutdown, crash recovery, maintenance mode, and schema migration coordination.
 - Health, readiness, source freshness, and degraded-mode semantics.
-- In-process scheduler for SQLite deployment; separable workers and queue backend only when needed.
+- In-process scheduler backed by PostgreSQL durable jobs; separable workers or an external queue only when measured need justifies them.
 
 The current request-driven extension runtime should become one client/adapter of the service rather than the sole process model.
 

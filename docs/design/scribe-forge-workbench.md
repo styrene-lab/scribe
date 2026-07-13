@@ -10,9 +10,7 @@ status = "exploring"
 issue_type = "epic"
 priority = 0
 dependencies = []
-open_questions = [
-  "What measured Hub operating envelope should trigger the first scale review?",
-]
+open_questions = []
 +++
 
 ## Overview
@@ -42,7 +40,7 @@ The v0.x design optimizes for:
 - tens of repositories rather than thousands,
 - Forgejo as the primary forge,
 - Markplane as repository-local planning authority,
-- SQLite and one application writer,
+- PostgreSQL as one small primary and one bounded application connection pool,
 - ordinary restart/maintenance windows,
 - local-network or intermittently connected operation,
 - operator-controlled backups and upgrades.
@@ -51,7 +49,7 @@ This is a sizing target, not a hard-coded product license limit. The design must
 
 ## Program constraints
 
-- Preserve useful forge clients, authentication, engagement concepts, SQLite migrations, and extension tooling where sound.
+- Preserve useful forge clients, authentication, engagement concepts, migration tests, and extension tooling where sound.
 - Make Markplane the repository-local planning authority; Scribe may project and relate its artifacts but must not turn Git into a central multi-user database.
 - Rewrite the issue↔Codex-task-file architecture rather than preserving it as a product mode. A one-way legacy importer is created only if non-empty deployed state is discovered.
 - Do not duplicate Git hosting, pull requests, CI, registry, or repository administration already supplied by Forgejo.
@@ -65,7 +63,7 @@ A deferred capability enters design only when measured operation demonstrates it
 
 | Deferred capability | Evidence required before design/implementation |
 |---|---|
-| PostgreSQL | SQLite write contention, dataset size, backup window, or query latency exceeds the documented operating envelope. |
+| Database HA/read replicas | Recovery or availability objectives no longer tolerate one PostgreSQL primary and removable-media restore. |
 | Separate workers/queue | Background jobs materially delay API latency or cannot meet reconciliation objectives in one process. |
 | High availability | Hub availability objectives no longer tolerate planned restart or single-node recovery. |
 | Multi-workspace administration | A second independently administered trust domain is onboarded. |
@@ -110,4 +108,4 @@ Future scale is protected by opaque stable IDs, workspace-scoped rows, explicit 
 
 ## Open Questions
 
-- What measured Hub operating envelope should trigger the first scale review?
+None at the epic boundary. Child nodes retain implementation-specific questions; the lab-envelope node defines measured review triggers.

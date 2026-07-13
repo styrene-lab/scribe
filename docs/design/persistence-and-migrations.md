@@ -2,7 +2,7 @@
 id = "a71d4303-ee03-418e-aa6f-7a39117a6c36"
 kind = "design_node"
 title = "Persistence, Indexing, and Migration Architecture"
-tags = ["design", "storage", "sqlite", "migration"]
+tags = ["design", "storage", "postgresql", "backup", "migration"]
 
 [data]
 title = "Persistence, Indexing, and Migration Architecture"
@@ -11,28 +11,26 @@ issue_type = "design"
 priority = 2
 parent = "12310d63-358d-424c-a679-0f4dcde22ac5"
 dependencies = ["d608e746-2624-4f32-ae1a-a35e212bca84", "ffc9b33a-5402-46ad-9525-a7a8ee1e0bff", "3d380a3e-ab56-46d2-a2a9-c34f0e61f13e"]
-open_questions = [
-  "Should selected public issue titles be permitted as metric labels, or should all content-derived labels remain prohibited?",
-]
+open_questions = []
 +++
 
 ## Overview
 
 # Persistence, Indexing, and Migration Architecture
 
-Turn the current sync SQLite database into an intentional application persistence layer for a modular monolith.
+Build an intentional PostgreSQL persistence layer for the long-lived Scribe modular monolith, with versioned migrations and removable-media backup/import as first-class operating contracts.
 
 ## Scope
 
 - Separate authoritative Scribe domain state, provider observations/cache, sync cursors, event inbox/outbox, jobs, and derived read models.
-- Preserve SQLite as the first-class single-team deployment backend with WAL, bounded transactions, backup/restore, integrity checks, and versioned migrations.
-- Define repository interfaces that permit a later PostgreSQL implementation without reducing SQLite to a second-class test mode.
+- Use PostgreSQL as the first production authority while keeping the topology to one small primary instance.
+- Define behavior-specific repository interfaces without pretending production SQL is backend-neutral.
 - Define retention and compaction for provider payloads, events, audit records, and snapshots.
 - Plan migration from current `issue_task_map`, `work_log`, and configuration files.
 - Treat secrets as references to a secret substrate, never database plaintext.
 - Define data export, workspace deletion, recovery, and schema rollback policy.
 
-A database rewrite is justified where current tables encode issue↔task-file synchronization rather than the new application domain.
+A database rewrite is justified because current SQLite tables encode issue↔task-file synchronization rather than the new application domain. Legacy SQLite is an import source, not a production schema to evolve indefinitely.
 
 ## Adversarial Review Findings
 
@@ -41,17 +39,47 @@ A database rewrite is justified where current tables encode issue↔task-file sy
 - **Finding 3:** Event inbox/outbox, normalized observations, current projections, and audit history need explicit uniqueness and retention invariants.
 - **Finding 4:** Migration from config files needs provenance and collision policy, not only dry-run and backup.
 
-## Gate 2 persistence decision
+## Persistence backend decision
 
-SQLite is the only v0.x application backend. It is opened by one Scribe process on a ReadWriteOnce local Hub volume with WAL, foreign keys, busy timeout, bounded transactions, and application-controlled migrations. PostgreSQL is not implemented, tested, or represented by fake portable SQL in v0.x.
+PostgreSQL is the target production database for the long-lived Scribe application, including the initial Hub nucleus. Modern PostgreSQL is operationally reasonable at the intended scale, and beginning with it avoids a later authoritative-data migration precisely when Scribe has accumulated years of engagements, audit evidence, identity links, and provider history.
+
+SQLite remains valuable, but in bounded roles:
+
+- legacy-data detection and one-way import,
+- portable export/import bundles,
+- deterministic fixtures and narrow unit tests,
+- optional future single-user/developer mode only if it can satisfy the same domain contract without constraining production design.
+
+SQLite is not the Hub production authority and no dual-write path is introduced.
+
+### Why PostgreSQL now
+
+The choice is not driven by enterprise scale. It is driven by application longevity and correctness:
+
+- transactional inbox/outbox, jobs, audit, identities, observations, and projections share one durable relational authority;
+- background reconciliation and interactive requests can use ordinary concurrent transactions without a process-wide write bottleneck;
+- row-level locking, `SKIP LOCKED`, advisory locks, partial indexes, JSONB, and transactional DDL support the known runtime model directly;
+- backup/restore and upgrade tooling are mature and avoid a later SQLite→PostgreSQL cutover;
+- the production topology remains one application instance and one small database instance—still a lab nucleus, not a distributed platform.
 
 ### Persistence boundaries
 
-Use behavior-specific repositories and transaction services rather than a generic CRUD/storage abstraction. Domain APIs accept opaque IDs and domain records; no `rusqlite` row, connection, SQL fragment, or SQLite error escapes the store crate. A later PostgreSQL implementation must satisfy domain behavior tests but may use different SQL, locking, migrations, and batching.
+Use behavior-specific repositories and transaction services rather than a generic CRUD/storage abstraction. Domain APIs accept opaque IDs and domain records; no SQL row, pool/connection, query fragment, driver-specific JSON type, or database error escapes the store crate.
+
+Production migrations and queries may deliberately use PostgreSQL semantics. Portability is preserved at the domain contract, export format, and test-fixture level—not by reducing SQL to a lowest common denominator.
+
+### Database topology
+
+- One PostgreSQL cluster with one primary instance for v0.x; no read replicas, sharding, distributed SQL, or HA claim.
+- One Scribe database and least-privilege application role.
+- Separate owner/migrator role used only by controlled migration jobs.
+- Schema or explicit `workspace_id` row scoping remains structural; v0.x uses shared tables with non-null workspace keys.
+- One bounded application pool sized against the lab envelope; connection count is a controlled resource, not allowed to grow per job.
+- PostgreSQL runs on local Hub persistent storage and is backed up to removable media through the same export pipeline used for recovery drills.
 
 ### Schema families
 
-Every workspace-owned table begins with or contains a non-null `workspace_id`, and every uniqueness/index rule includes it unless the row is intentionally process-global.
+Every workspace-owned table contains a non-null `workspace_id`, and every uniqueness/index rule includes it unless the row is intentionally process-global.
 
 1. **Domain:** workspaces, memberships, provider installations, repository bindings, engagements, engagement repositories, annotations/revisions, saved views.
 2. **Identity/session:** identity links, hashed sessions, authorization generation, bootstrap completion.
@@ -61,68 +89,99 @@ Every workspace-owned table begins with or contains a non-null `workspace_id`, a
 6. **Derived:** current work projection, attention reasons, search index, activity projection.
 7. **Audit:** append-only hash-chained events and export checkpoints.
 
-SQLite foreign keys prevent cross-workspace parent/child references through composite keys where practical. Repository methods also require a `WorkspaceId` parameter; an unscoped `list_all` API is not exposed to request handlers.
+Foreign keys prevent cross-workspace parent/child references through composite keys where practical. Repository methods require `WorkspaceId`; request handlers receive no unscoped domain-query API. PostgreSQL row-level security is defense in depth to evaluate before supporting more than one trust domain, not a substitute for scoped application contracts in v0.x.
 
 ### Provider payload retention
 
 - Canonical retained evidence is normalized observation plus provenance, revision/digest, source cursor, and selected typed facet.
-- Raw webhook bodies are retained only in the inbox until signature verification, normalization, and successful projection, then deleted within 24 hours.
+- Raw webhook bodies remain in the inbox only through signature verification, normalization, and successful projection, then are deleted within 24 hours.
 - Failed/poison payloads retain a redacted or encrypted bounded body for at most 7 days with administrator-only access; secrets and authorization headers are never persisted.
 - Full provider issue bodies are retained only when required for an authorized detail view and are excluded from v0.1 search. Comments and attachments are not ingested.
 - Last-known-good observations remain while the repository binding exists and through the archived-engagement retention window; removing a binding starts an explicit purge/tombstone workflow.
 
-### SQLite operating settings
+### PostgreSQL operating settings
 
-- `PRAGMA foreign_keys = ON`
-- WAL journal mode
-- `synchronous = FULL` for domain, audit, command, and migration transactions; performance changes require fault-test evidence
-- bounded busy timeout and transaction duration metrics
-- one connection pool owned by the process with write serialization at the store service
-- regular `quick_check`; scheduled full integrity check during maintenance
-- checkpoint monitoring and explicit checkpoint before migration backup
+- Supported PostgreSQL major versions are pinned in the deployment compatibility matrix.
+- TLS is required for non-local database connections; local in-cluster credentials remain secret references.
+- `statement_timeout`, `lock_timeout`, and `idle_in_transaction_session_timeout` are bounded.
+- Application transactions are short and instrumented; provider network calls never occur inside a database transaction.
+- Jobs use durable leases and `FOR UPDATE SKIP LOCKED`; singleton maintenance/reconciliation uses scoped advisory locks where needed.
+- Autovacuum remains enabled and table/index bloat, dead tuples, checkpoint pressure, connection saturation, and transaction age are observed.
+- `pg_stat_statements` is enabled when the Hub package permits it, with normalized queries and no sensitive values.
+- Application role cannot create schemas, alter migrations, or bypass authorization boundaries.
 
 ### Migration policy
 
-- Monotonic numbered migrations with schema version recorded in SQLite.
-- Application startup refuses to run against a newer schema.
-- Preflight checks free space, integrity, current version, and backup presence before migration.
-- Every migration that changes authoritative data has fixture tests from the previous released schema.
-- Destructive removal follows expand/migrate/contract across application releases when rollback compatibility is required.
-- A migration declares its minimum compatible application version and whether application rollback is safe.
-- ArgoCD rollback is blocked when the target binary is not schema-compatible.
-- One-way migrations require a verified pre-migration backup and a restore-based rollback procedure; down migrations are not fabricated when data loss would make them dishonest.
+- Monotonic numbered migrations recorded in an application schema-version table.
+- Startup refuses to run against a newer schema and never silently migrates in every application replica.
+- A controlled migration job uses a PostgreSQL advisory lock and a dedicated migrator role.
+- Preflight checks current version, free space, backup freshness, migration compatibility, and absence of conflicting writers.
+- Every authoritative-data migration has fixtures from the previous released schema.
+- Destructive changes follow expand/migrate/contract across releases when binary rollback compatibility is required.
+- Each migration declares minimum compatible application version and whether binary rollback is safe.
+- One-way migrations require a verified pre-migration removable-media backup and restore-based rollback; dishonest down migrations are forbidden.
 
-### Backup and recovery
+### Backup, export, and recovery
 
-- Use SQLite online backup API or `VACUUM INTO` from the application/maintenance command; never copy a live database file without coordinating WAL.
-- Backup contains database, schema/application version, config excluding secrets, required blob/fixture manifests, checksum, and encryption metadata.
-- Encrypt backups with a Hub secret-substrate key and verify checksum before declaring success.
-- Scheduled daily backup gives RPO ≤ 24 hours; migration/upgrade requires an immediate preflight backup.
-- Quarterly restore drill into a clean Scribe deployment must meet the 30-minute RTO and validate workspace, memberships, installations without secret values, engagements, observations, relations, audit chain, and projection rebuild.
+The primary recovery artifact is a **portable, versioned Scribe backup bundle** written to operator-mounted removable media. The application owns bundle creation and import semantics; remote/cloud/NFS destinations can later receive the same artifact without changing logical recovery.
+
+A bundle contains:
+
+- a consistent custom-format `pg_dump` of the Scribe database,
+- schema/application/PostgreSQL version manifest,
+- non-secret deployment configuration and provider descriptors,
+- required external-file manifests,
+- checksums and bundle format version,
+- encryption metadata and restore instructions.
+
+Requirements:
+
+- Daily logical backup to local staging plus operator-visible status; removable-media export is the first supported off-node action.
+- Immediate backup before migration/upgrade.
+- Bundle encryption with a Hub secret-substrate key and checksum verification.
+- Import verifies media readability, format version, checksum, available space, and supported schema before altering the target.
+- Restore occurs into a fresh database, runs compatibility/migration checks, rebuilds derived projections, then switches the application after validation.
+- Provider/identity credentials are reattached from the secret substrate and are never embedded in the bundle.
+- PostgreSQL physical/WAL backup and PITR are deferred until measured RPO or database size makes daily logical backup insufficient.
+
+### Removable-media workflow
+
+- The operator mounts removable media at a configured Hub backup ingress path. v0.x supports Linux-native filesystems that provide reliable fsync, ownership, permissions, and atomic same-filesystem rename; ext4 is the reference and supported default.
+- Filesystems that do not preserve those semantics, including FAT/exFAT, are rejected as direct write targets in v0.x. Cross-platform transfer can be addressed later as an additional sealed-volume/export format, not by weakening backup durability.
+- The configured media label must match `SCRIBE_BACKUP_<installation-id>` and the resolved mount/device must not be the PostgreSQL data device or root filesystem. The exporter validates label, filesystem type, ownership, free space, and resolved path containment before writing.
+- Scribe writes to a temporary bundle path, fsyncs data and directory metadata, verifies the complete encrypted artifact, then atomically renames it to its final name.
+- A manifest records creation time, Scribe version, workspace IDs, database schema, checksum, encryption/key identifier, and restore-test status without work content.
+- Export refuses unsupported filesystems or insufficient free space and never deletes older media bundles automatically in v0.x.
+- Import is an explicit maintenance command with dry-run inspection before restore.
+- Quarterly drills restore from removable media onto a clean database, not from the local staging copy.
 
 ### Search and blobs
 
-Use SQLite FTS5 for the bounded normalized metadata index. Search rows carry workspace and repository binding identity and are deleted in the same transaction as access revocation projection changes. Attachments/object blobs are absent from v0.1; introducing them requires a separate storage design rather than BLOB columns by default.
+Use PostgreSQL full-text search over bounded normalized metadata with workspace/repository scope in every search document and query. Revocation removes or tombstones search documents in the same transaction as current-projection changes. Issue bodies, comments, attachments, code, and agent output are not indexed in v0.1. Attachments/object blobs remain outside v0.1 and require a separate storage design.
 
 ### Legacy disposition
 
-The audited legacy `sync.db` is empty. New migrations start a new application schema/database and never reinterpret `issue_task_map` or `work_log` as new-domain tables. Preserve a schema-v3 fixture for detection. If a non-empty external installation appears before removal, provide an offline one-way export/import command into engagement annotations/external references where meaning is preservable; do not dual-write old and new schemas.
+The audited legacy SQLite `sync.db` is empty. Preserve a schema-v3 fixture for detection. The new PostgreSQL schema never reinterprets `issue_task_map` or `work_log`. If a non-empty external installation appears before removal, provide an offline one-way SQLite export/import into engagement annotations/external references where meaning is preservable; do not dual-write.
 
 ### Size and review limits
 
-At the tested envelope, target 100,000 retained observations and 25,000 current rows. Emit warnings as database size, WAL checkpoint duration, backup duration, or lock wait approaches service objectives. No hard arbitrary database-size limit is enforced before evidence identifies one.
+Qualify 100,000 retained observations and 25,000 current rows with deliberate margin. Warn on database growth, autovacuum lag, long transactions, lock waits, connection saturation, backup duration, restore duration, and search-index growth. No arbitrary hard database-size limit is imposed without evidence.
 
 ## Resolved decisions
 
-- SQLite is the sole v0.x backend; PostgreSQL is a future implementation, not a compatibility constraint.
+- PostgreSQL is the Hub production backend from v0.x; this is a longevity choice, not an enterprise-scale claim.
+- The topology is one primary PostgreSQL instance with no HA/read-replica/sharding machinery.
+- SQLite is limited to legacy import, fixtures, portable edge cases, and a possible later developer mode.
+- Portability lives in domain contracts and backup bundles, not lowest-common-denominator SQL.
 - Workspace scoping is structural in keys, repository APIs, and search indexes.
 - Normalized observations are retained evidence; raw payload retention is bounded and minimized.
-- FTS5 indexes normalized metadata only in v0.1.
-- Backups use SQLite-aware online mechanisms, encryption, checksums, and quarterly restore drills.
+- PostgreSQL full-text search indexes normalized metadata only in v0.1.
+- Removable-media encrypted bundles on ext4 are the first off-node backup and restore mechanism; direct FAT/exFAT targets are rejected until an equally durable transfer format is designed.
+- Media labels follow `SCRIBE_BACKUP_<installation-id>` and export refuses the PostgreSQL/root device, path escapes, wrong ownership, insufficient capacity, or unsupported filesystem semantics.
 - Migration rollback is compatibility- or restore-based; dishonest down migrations are forbidden.
-- Legacy schema is detected but not opened as the new application schema.
+- PITR and physical replication are deferred until measured requirements justify them.
 - Attachments and blob storage are outside v0.1.
 
 ## Open Questions
 
-- Should selected public issue titles be permitted as metric labels, or should all content-derived labels remain prohibited?
+None for the current persistence decision. Reopen when a new recovery objective, media portability requirement, or measured PostgreSQL limit appears.

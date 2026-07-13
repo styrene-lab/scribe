@@ -43,7 +43,7 @@ Convert the design program into an evidence-driven delivery sequence with explic
 
 ## Delivery decision
 
-The first vertical slice is **Forgejo-first, read-only, single-workspace, and issue-focused**, deployed as one Scribe service with an embedded browser UI and SQLite state on Styrene Hub.
+The first vertical slice is **Forgejo-first, read-only, single-workspace, and issue-focused**, deployed as one Scribe service with an embedded browser UI and PostgreSQL state on Styrene Hub.
 
 It proves this complete path:
 
@@ -108,7 +108,7 @@ No bulk, cross-authority, assignment, relation, comment, or mirroring mutation s
 - Omegon execution ingestion or agent-initiated mutation
 - Notifications and external delivery channels
 - Custom workflows, arbitrary fields, configurable ranking formulas, and portfolio planning
-- PostgreSQL, multiple workers, high availability, hosted multi-tenancy, billing, SCIM, SAML matrices, regional replication, and compliance bundles
+- multiple PostgreSQL primaries, read replicas, high availability, hosted multi-tenancy, billing, SCIM, SAML matrices, regional replication, and compliance bundles
 - Provider comments, attachments, reactions, and code search
 
 ### Milestone gates
@@ -117,7 +117,7 @@ No bulk, cross-authority, assignment, relation, comment, or mirroring mutation s
 |---|---|---|
 | 0 | Legacy disposition and product boundary | No unidentified consumer blocks a clean break; obsolete Codex path leaves default build. |
 | 1 | Minimal upstream contracts | Concrete authority/installation identity, workspace scope, actor refs, tombstones, revision and source freshness fixtures in `styrene-work`. |
-| 2 | Domain and SQLite | Workspace, installation, binding, engagement, observation, cursor, and projection migrations with isolation/restart tests. |
+| 2 | Domain and PostgreSQL | Workspace, installation, binding, engagement, observation, cursor, and projection migrations with isolation/restart tests. |
 | 3 | Forgejo observation | Seeded fixture reconciles idempotently; stale/outage/access-revocation cases pass. |
 | 4 | Read API and projection | Stable query/cursor behavior and deterministic attention reasons pass contract tests. |
 | 5 | Browser slice | Primary workflow passes responsive/accessibility E2E tests against realistic seeded data. |
@@ -142,7 +142,7 @@ No item in this order implies hosted SaaS, multi-tenant billing, enterprise iden
 - Forgejo-first and read-only is the initial slice.
 - The first UI workflow is Attention → Engagement → native issue.
 - `scribe`, `styrene-work`, and `styrene-hub` form the initial cross-repo fixture.
-- The service is a modular monolith with SQLite and one writer on Hub.
+- The service is a modular monolith with one small PostgreSQL primary on Hub.
 - Provider mutation is separately gated and begins with one issue-state transition.
 - GitHub ingestion and mirroring are not v0.1 requirements.
 
