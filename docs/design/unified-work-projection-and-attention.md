@@ -6,16 +6,12 @@ tags = ["design", "projection", "search", "attention"]
 
 [data]
 title = "Unified Work Projection, Search, and Attention Semantics"
-status = "exploring"
+status = "resolved"
 issue_type = "design"
 priority = 1
 parent = "12310d63-358d-424c-a679-0f4dcde22ac5"
 dependencies = ["558e2f46-63d5-4b59-9b00-9090c2325ec4", "ffc9b33a-5402-46ad-9525-a7a8ee1e0bff", "d608e746-2624-4f32-ae1a-a35e212bca84", "3d380a3e-ab56-46d2-a2a9-c34f0e61f13e"]
-open_questions = [
-  "Which fields are materialized versus computed at query time?",
-  "What consistency lag is acceptable after webhook ingestion or permission revocation?",
-  "Which projection rules are workspace-configurable without creating an arbitrary workflow engine?",
-]
+open_questions = []
 +++
 
 ## Overview
@@ -56,6 +52,31 @@ The first projection is deterministic and issue-focused. It materializes one cur
 
 Issue bodies remain in the observation store and are fetched for detail views; they are excluded from the first full-text index to reduce leakage and index churn. Comments, code, agent output, and specifications are outside the first index.
 
+### Materialization boundary
+
+Materialize fields needed for stable pagination, authorization, common filtering/grouping, search, and explainable Attention: all identity/scope/source fields, native and normalized lifecycle, title, labels, assignees, provider timestamps/revision, engagement membership, freshness, projection generation, search vector, and attention reason rows with evidence references.
+
+Compute request-local presentation only: canonical/deep links from stable descriptors, localized age strings, permission-shaped action affordances, UI grouping labels, and redaction markers. Detail-only provider bodies remain retained observations and are fetched explicitly; they are neither copied into current rows nor MCP list/search output.
+
+A field moves into the materialized projection only when it is required for bounded query semantics or repeated query-time computation is measured to violate the operating envelope. The projection schema version records every such change and rebuilds are deterministic.
+
+### Consistency bounds
+
+- Accepted Forgejo webhooks target visible current-projection update within 10 seconds at p95 in the tested envelope; periodic reconciliation remains the authority and completes within five minutes.
+- Access revocation is fail-closed: once Scribe learns of the revocation, new HTTP/MCP authorization is denied immediately and current/search rows are removed in the same transaction. Cached client data is marked invalid by authorization generation/event and must not be served as current.
+- Provider-side revocation not yet observed is bounded by webhook/poll detection. Detection lag is exposed as source freshness rather than hidden as strong consistency.
+- Projection job failure preserves last-known-good rows with stale/error reason; it never replaces them with an apparently current empty set.
+
+### Workspace configurability
+
+v0.1 exposes only bounded switches and durations over a fixed rule catalog:
+
+- enable/disable `source_stale`, `blocked`, `unassigned_active`, and `recently_changed`;
+- set stale and recent windows within server-defined minima/maxima;
+- map an allowlisted set of native labels to `blocked` per repository binding.
+
+Rule code, severity ordering, evidence requirements, and `conflicted_command` semantics are server-owned and versioned. There is no expression language, arbitrary score, scripting, custom SQL, cross-item automation, or rule-authored mutation. Configuration changes increment projection policy version and trigger deterministic recomputation with audit attribution.
+
 ### Initial attention rules
 
 Attention is an unordered set of reasons, not an opaque score:
@@ -83,10 +104,11 @@ The UI may group by severity and recency, but it must show the reason and source
 - Provider-native state and inference provenance remain visible.
 - Access-filtered indexing is structural, not an API post-filter.
 - Duplicate/equivalent items are not automatically collapsed.
+- Stable query, authorization, freshness, search, and Attention fields are materialized; presentation-only values and explicit detail bodies are computed/fetched on demand.
+- Webhook projection targets 10 seconds p95; learned revocation removes authorization and projection/search visibility transactionally, while provider-detection lag remains explicit freshness.
+- Workspace policy configures only bounded switches/windows and allowlisted blocked-label mappings over a fixed versioned rule catalog.
 
 ## Open Questions
 
-- Which fields are materialized versus computed at query time?
-- What consistency lag is acceptable after webhook ingestion or permission revocation?
-- Which projection rules are workspace-configurable without creating an arbitrary workflow engine?
+None for the initial issue projection. Reopen only when measured query behavior or a concrete new Attention rule exceeds the fixed catalog.
 

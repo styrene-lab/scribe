@@ -6,14 +6,12 @@ tags = ["design", "domain", "workspace", "engagement"]
 
 [data]
 title = "Scribe Team Domain Model"
-status = "exploring"
+status = "resolved"
 issue_type = "design"
 priority = 1
 parent = "12310d63-358d-424c-a679-0f4dcde22ac5"
 dependencies = ["558e2f46-63d5-4b59-9b00-9090c2325ec4", "ffc9b33a-5402-46ad-9525-a7a8ee1e0bff"]
-open_questions = [
-  "What retention period should apply to archived engagements and human annotations during dogfood?",
-]
+open_questions = []
 +++
 
 ## Overview
@@ -105,6 +103,14 @@ Annotations are Scribe-owned coordination records attached to an engagement, not
 
 Owns user/workspace query configuration. It references the versioned query schema and may be private or workspace-shared. Invalidated filters fail visibly after schema evolution; they are not silently reinterpreted.
 
+### Retention and purge
+
+- Archived engagements and non-redacted annotation revisions are retained indefinitely during dogfood. The expected lab volume is small, and deleting coordination history before operating evidence exists would be irreversible without meaningful cost reduction.
+- Archive removes an engagement from default active/Attention projections but does not start a deletion timer.
+- Explicit annotation redaction removes ordinary body access while retaining author, timestamps, revision chain, reason, and body digest in audit evidence.
+- Workspace purge is the only v0.x permanent-deletion path. It removes Scribe-owned domain content and derived projections after an administrator confirmation plus successful pre-purge export; provider-owned source retention follows the binding/observation policy.
+- Retention is reviewed after 90 days of dogfood evidence or when backup size, privacy obligations, or operator policy produces a concrete deletion requirement. Any later automatic policy must be prospective, visible, export-aware, and auditable.
+
 ### Authoritative versus derived state
 
 | State | Authority | Rebuildable |
@@ -129,7 +135,8 @@ Scribe membership links a Signum subject to a workspace role. Provider actor lin
 - Attention, activity, search, and current-work rows are derived and rebuildable.
 - Agent identities receive no authority from identity equivalence alone.
 - Permanent engagement deletion is deferred; archive is the v0.1 terminal user action.
+- Archived engagements and annotation revisions have no time-based dogfood expiry; only explicit redaction or confirmed workspace purge removes content, with retention revisited after 90 days of evidence or a concrete obligation.
 
 ## Open Questions
 
-- What retention period should apply to archived engagements and human annotations during dogfood?
+None for Gate 2. Reopen retention when dogfood evidence or a concrete privacy/operator obligation exists.

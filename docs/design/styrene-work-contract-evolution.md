@@ -6,14 +6,12 @@ tags = ["design", "styrene-work", "contracts"]
 
 [data]
 title = "Styrene Work Contract Evolution for Scribe"
-status = "exploring"
+status = "resolved"
 issue_type = "design"
 priority = 1
 parent = "12310d63-358d-424c-a679-0f4dcde22ac5"
 dependencies = ["558e2f46-63d5-4b59-9b00-9090c2325ec4"]
-open_questions = [
-  "What compatibility promise begins when the first external Scribe client is released?",
-]
+open_questions = []
 +++
 
 ## Overview
@@ -146,7 +144,18 @@ Gate 1 must ship versioned JSON fixtures covering:
 - actor rename with stable subject,
 - two workspaces observing the same provider object without cross-workspace leakage.
 
-The first implementation version remains pre-stable. Breaking changes are permitted until an external Scribe/Flynt/Omegon consumer declares a supported version; thereafter compatibility requires explicit schema negotiation and fixture preservation.
+The first implementation version remains pre-stable. Breaking changes are permitted until an external Scribe/Flynt/Omegon consumer declares a supported version.
+
+At that first external release, the declared `styrene-work` schema major becomes a supported compatibility line:
+
+- serialized JSON fixtures and public Rust data semantics remain backward-compatible for the supported major;
+- additive optional fields and new enum variants are permitted only when consumers are required to preserve/ignore unknown values safely;
+- field removal, meaning changes, identity changes, required-field additions, and enum closure require a new schema major;
+- Scribe advertises the schema majors it can produce and consume, rejects unsupported majors explicitly, and supports the current major plus the immediately previous major for at least one Scribe minor-release cycle;
+- deprecation begins only after conformance fixtures exist for both sides of the transition;
+- pre-stable facets carry independent versions and cannot silently change the normative core.
+
+This is a compatibility promise for contracts, not an indefinite promise to support every historical server binary or provider behavior.
 
 ## Explicit Gate 1 deferrals
 
@@ -167,7 +176,8 @@ The first implementation version remains pre-stable. Breaking changes are permit
 - Actor identity uses provider-issued subject identifiers; username/email remain aliases.
 - Relations do not confer visibility.
 - Gate 1 is pre-stable and read-only; mutation and equivalence semantics are deferred.
+- The first external client freezes a supported schema major: additive evolution is constrained, incompatible semantic changes require a new major, and Scribe supports current plus immediately previous major for at least one minor-release cycle.
 
 ## Open Questions
 
-- What compatibility promise begins when the first external Scribe client is released?
+None for Gate 1. Reopen only when an external consumer requires a stronger support window than the current-plus-previous-major policy.
