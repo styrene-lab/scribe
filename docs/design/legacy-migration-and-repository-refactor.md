@@ -42,7 +42,7 @@ Plan an incremental transformation that preserves useful code while retiring arc
 - **Finding 1:** The keep/rewrite list was asserted before a module-by-module dependency, test, and consumer audit.
 - **Finding 2:** Maintaining seven old tools while replacing their backing semantics risks accidental permanent dual architecture.
 - **Finding 3:** Pre-consumer status may make clean breaks cheaper than migration; migration cost must be justified by observed installations.
-- **Finding 4:** The path dependency on sibling Codex is an immediate build/release liability and should be removed from the default graph early.
+- **Finding 4:** The path dependency still points at the pre-rename `../codex` location even though the maintained model now lives at `../flynt/crates/flynt-models`. Repointing it would make Scribe compile, but would preserve the obsolete product coupling; remove it from Scribe's new core instead.
 
 ## Evidence gathered
 
@@ -50,7 +50,7 @@ Plan an incremental transformation that preserves useful code while retiring arc
 
 - The Scribe repository has one implementation commit before the design-program commits, no GitHub issues, no CI workflow, no README, no deploy manifests, and no server or web application crate. This is pre-product code, not an installed application line with a demonstrated compatibility burden.
 - The current binary is an Omegon extension with seven tools: engagement status, issue list/sync/create, work log/timeline, and forge status. Its state is `~/.scribe/scribe.toml`, `sync.db`, token storage, and optional Codex task files.
-- Flynt has already copied and evolved the old local issue/task synchronization path into `flynt-forge`, `flynt-models::engagement`, and Flynt agent tools. It explicitly describes Scribe as “absorbed.” Preserving Scribe’s Codex/Flynt bridge would duplicate an actively maintained single-project implementation.
+- Flynt—the renamed and actively maintained successor to Codex—has already copied and evolved the old local issue/task synchronization path into `flynt-forge`, `flynt-models::engagement`, and Flynt agent tools. It explicitly describes Scribe as “absorbed.” Preserving Scribe’s legacy Codex/Flynt bridge would duplicate an actively maintained single-project implementation.
 - Omegon still contains an example Scribe HTTP plugin contract using `.scribe`, `SCRIBE_URL`, engagement summary/log/timeline endpoints, and session-event forwarding. That example is design evidence for a future service API, not evidence that the current seven extension RPC tools are a stable compatibility surface.
 - Styrene Hub documents Scribe as the Forge-face integration and upstream-sync application but has no deployed Scribe molecule. The first real deployment can therefore define a clean service contract.
 
@@ -101,7 +101,7 @@ One important correction emerged: `styrene-forge` cannot simply be renamed or re
 - **No dual schema:** the new application never opens or writes legacy `sync.db` tables.
 - **No compatibility shim:** the seven extension tools are removed/replaced rather than emulated.
 - **No general importer in Gate 0:** the audited local database is empty. Preserve a redacted schema-v3 fixture and document manual export; implement an importer only if a non-empty external installation is produced before destructive removal.
-- **Immediate build repair:** remove the missing sibling `codex-models` path dependency and all default Codex feature coupling in the first code change.
+- **Immediate build repair:** remove the stale pre-rename `../codex/crates/codex-models` dependency and all default Codex feature coupling in the first code change. Do **not** mechanically repoint it to `../flynt/crates/flynt-models`: Flynt owns local task materialization, while Scribe's new core depends on `styrene-work` and reaches Flynt through API/MCP boundaries.
 - **Duplicate contract removal:** delete `crates/styrene-forge` from this workspace after clients are moved to a deliberate dependency boundary; do not publish it from Scribe.
 - **Historical examples are not compatibility contracts:** Omegon and Hub documentation will be corrected when their integration nodes enter implementation.
 
@@ -114,7 +114,7 @@ Gate 0 is resolved for the known environment. A clean break is authorized. The s
 - Clean break with no runtime dual architecture.
 - The current seven extension tools are not a stable public API.
 - The audited local schema-v3 database contains no user work to migrate.
-- Codex coupling leaves the build graph in the first implementation change.
+- Legacy Codex coupling leaves Scribe's build graph in the first implementation change; it is not renamed to `flynt-models`, because Flynt remains an external reach-back client/local authority rather than Scribe's embedded task model.
 - The duplicate local `styrene-forge` crate is removed; the published crate remains owned by `styrene-rs` and consumed by Flynt.
 - Existing clients and credential code are reusable only after replacement tests establish behavior.
 - Legacy module deletion follows extraction tests, not a time-based deprecation window.
