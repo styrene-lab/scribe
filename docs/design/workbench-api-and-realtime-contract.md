@@ -6,14 +6,12 @@ tags = ["design", "api", "realtime"]
 
 [data]
 title = "Workbench API and Realtime Contract"
-status = "exploring"
+status = "resolved"
 issue_type = "design"
 priority = 2
 parent = "12310d63-358d-424c-a679-0f4dcde22ac5"
 dependencies = ["d608e746-2624-4f32-ae1a-a35e212bca84", "04709955-b2e6-44b8-9259-be26d692bf91", "c9a29dd4-be77-418f-be0e-775467936605", "3d380a3e-ab56-46d2-a2a9-c34f0e61f13e"]
-open_questions = [
-  "What bounded realtime resume window is retained before clients must rebase from an API snapshot?",
-]
+open_questions = []
 +++
 
 ## Overview
@@ -107,6 +105,16 @@ Provider titles, bodies, annotations, and agent-authored text are untrusted data
 - Access revocation discards queued credentials and prevents replay; the contribution remains local until reauthorized or abandoned.
 - MCP transport disconnect does not determine command failure. Clients resolve by idempotency/correlation ID through the API after reconnect.
 
+### Realtime retention and resume
+
+- Each workspace retains 10,000 authorized event envelopes or 24 hours, whichever is smaller; operators may lower but not silently raise this without load/privacy review.
+- Event IDs are opaque, monotonically increasing per workspace stream and bind workspace, authorization epoch, event schema version, and projection generation.
+- A client resumes with `Last-Event-ID`. If the ID is retained and authorization epoch still matches, delivery continues after it with at-least-once semantics; clients deduplicate by event ID.
+- If the cursor is unknown, expired, belongs to another workspace, crosses an authorization change, or the server detects a generation gap, the stream emits/returns `rebase_required` with current generation and closes. The client fetches a fresh authorized HTTP snapshot, replaces local projection state, then reconnects from the returned stream cursor.
+- Revocation or role/scope reduction increments the authorization epoch and closes affected streams immediately. Retained events are filtered again at delivery time; resume never resurrects prior visibility.
+- Slow consumers receive bounded buffers. On overflow the server drops the connection with `rebase_required`; it never grows memory unbounded or skips events while pretending continuity.
+- Realtime payloads are compact invalidations/progress/outcome envelopes containing opaque IDs, generations, source health, and canonical fetch links—not work bodies or complete projections.
+
 ### Compatibility and redaction
 
 - API major versions have explicit deprecation windows; additive fields are allowed within a major version, while clients ignore unknown fields.
@@ -121,11 +129,11 @@ Provider titles, bodies, annotations, and agent-authored text are untrusted data
 - Gate 4 begins with remote Streamable HTTP on the Scribe origin; any later stdio support is a stateless proxy, not another server implementation.
 - The exact MCP protocol revision and Rust SDK are selected by a compatibility spike and then pinned in the matrix and lockfile, because the current repository has no MCP dependency to preserve.
 - Browser, automation, and MCP clients use distinct authentication envelopes.
-- SSE is the initial advisory realtime transport; durable truth and gap recovery come from versioned HTTP snapshots.
+- SSE is the initial advisory realtime transport; each workspace retains at most 10,000 envelopes or 24 hours, and gaps, expiry, authorization changes, or slow-consumer overflow require an authorized HTTP snapshot rebase.
 - Agent context is bounded, typed, provenance-marked, and body-minimized by default.
 - MCP mutation is absent until Gate 7 and thereafter uses the same authority-routed command path, delegation, idempotency, and audit as HTTP.
 - No arbitrary provider passthrough, SQL, filesystem, shell, secret, generic-fetch, or whole-workspace MCP affordance ships.
 
 ## Open Questions
 
-- What bounded realtime resume window is retained before clients must rebase from an API snapshot?
+None for the v0.x API/MCP/realtime contract. The exact MCP SDK is intentionally selected and pinned by the Gate 4 compatibility spike.
