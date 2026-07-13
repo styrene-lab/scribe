@@ -12,10 +12,7 @@ priority = 1
 parent = "12310d63-358d-424c-a679-0f4dcde22ac5"
 dependencies = ["558e2f46-63d5-4b59-9b00-9090c2325ec4", "ffc9b33a-5402-46ad-9525-a7a8ee1e0bff", "d608e746-2624-4f32-ae1a-a35e212bca84"]
 open_questions = [
-  "Which current APIs, tools, config files, and databases have external consumers in practice?",
-  "What evidence determines keep, refactor, rewrite, or delete for each module?",
-  "Can the old and new schema safely coexist in one binary during migration?",
-  "What is the deprecation date and removal criterion for Codex compatibility?",
+  "Has any remote operator deployed non-empty Scribe state that was not visible in the local and repository audit?",
 ]
 +++
 
@@ -88,17 +85,42 @@ Scribe will make a **clean architectural break with selective data import**, not
 
 Before implementation, inspect only two possible sources of deployed state: operator-provided `~/.scribe` data and any Hub secret/config references. If none exist, ship a schema reset with a documented export path rather than constructing an unused compatibility subsystem.
 
+### Consumer and state audit — Gate 0 evidence
+
+The audit found no release or installed-state burden requiring runtime compatibility:
+
+- The repository has no tags, GitHub releases, secondary branches, CI, package publication for `scribe`, or deployed Hub molecule.
+- The only local `~/.scribe` database is schema v3 with **zero issue maps and zero work logs**; its config contains one GitHub endpoint and no active engagements.
+- No other local Rust crate depends on this repository's `scribe` package.
+- Omegon references either historical `scribe-rpc` examples or a hypothetical HTTP plugin contract; none consume the current extension RPC schema as a released dependency.
+- Hub references are roadmap prose for issue synchronization, not deployed configuration.
+- Flynt has independently absorbed repository-local engagement/issue synchronization and consumes the separately published `styrene-forge` 0.1.0 crate from `styrene-rs`.
+
+One important correction emerged: `styrene-forge` cannot simply be renamed or retired from this repository as if Scribe owned the ecosystem crate. Version 0.1.0 is already published from `styrene-rs` and consumed by Flynt. The duplicate crate in this repository must be deleted and Scribe should either consume the published crate temporarily or use provider-private DTOs behind its adapter boundary. Evolution of the public forge contract belongs in `styrene-rs`; evolution of neutral work semantics belongs in `styrene-work`.
+
+### Final migration posture
+
+- **No dual schema:** the new application never opens or writes legacy `sync.db` tables.
+- **No compatibility shim:** the seven extension tools are removed/replaced rather than emulated.
+- **No general importer in Gate 0:** the audited local database is empty. Preserve a redacted schema-v3 fixture and document manual export; implement an importer only if a non-empty external installation is produced before destructive removal.
+- **Immediate build repair:** remove the missing sibling `codex-models` path dependency and all default Codex feature coupling in the first code change.
+- **Duplicate contract removal:** delete `crates/styrene-forge` from this workspace after clients are moved to a deliberate dependency boundary; do not publish it from Scribe.
+- **Historical examples are not compatibility contracts:** Omegon and Hub documentation will be corrected when their integration nodes enter implementation.
+
+## Gate 0 disposition
+
+Gate 0 is resolved for the known environment. A clean break is authorized. The sole residual risk is undiscovered remote operator state; discovery of such state before schema removal triggers a bounded one-way importer, not dual-write compatibility.
+
 ## Resolved decisions
 
-- Clean break with one-way import, not long-lived dual architecture.
-- Flynt owns single-project forge/task synchronization already absorbed from Scribe.
-- No current evidence justifies preserving the seven extension tools as stable public API.
-- New crates evolve in this repository; legacy modules remain only until extracted behavior has replacement tests.
-- Codex leaves the default dependency graph in the first implementation change.
+- Clean break with no runtime dual architecture.
+- The current seven extension tools are not a stable public API.
+- The audited local schema-v3 database contains no user work to migrate.
+- Codex coupling leaves the build graph in the first implementation change.
+- The duplicate local `styrene-forge` crate is removed; the published crate remains owned by `styrene-rs` and consumed by Flynt.
+- Existing clients and credential code are reusable only after replacement tests establish behavior.
+- Legacy module deletion follows extraction tests, not a time-based deprecation window.
 
 ## Open Questions
 
-- Which current APIs, tools, config files, and databases have external consumers in practice?
-- What evidence determines keep, refactor, rewrite, or delete for each module?
-- Can the old and new schema safely coexist in one binary during migration?
-- What is the deprecation date and removal criterion for Codex compatibility?
+- Has any remote operator deployed non-empty Scribe state that was not visible in the local and repository audit?
