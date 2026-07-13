@@ -99,7 +99,7 @@ A link is an explicit, auditable Scribe record and does not transfer provider pe
 
 ### Agent delegation
 
-Agent-initiated commands are excluded from v0.1. The future minimum contract is a short-lived grant created by a human Member/Administrator and containing workspace, agent service subject, allowed command kinds, allowed repository/engagement scope, expiry no longer than one hour, nonce, and delegating human. Every action records both identities. No refresh token, standing administrator grant, or implicit delegation through an Omegon session is permitted.
+- Agent-initiated commands are excluded from v0.1. Read-only MCP reach-back is included: an operator explicitly grants a service subject bounded workspace/resource access, and all reads remain subject to current membership, source visibility, response ceilings, and audit/correlation logging. The future mutation contract is a short-lived grant created by a human Member/Administrator and containing workspace, agent service subject, allowed command kinds, allowed repository/engagement scope, expiry no longer than one hour, nonce, and delegating human. Every action records both identities. No refresh token, standing administrator grant, or implicit delegation through an Omegon session is permitted.
 
 ### Data classification
 

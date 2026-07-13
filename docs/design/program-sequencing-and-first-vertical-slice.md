@@ -48,9 +48,9 @@ Forgejo installation + selected repositories
   → authenticated reconciliation
   → immutable styrene-work observations
   → workspace-scoped current projection
-  → Scribe HTTP query API
+  → Scribe HTTP query API + bounded read-only MCP resources/tools
   → Workbench Attention + Engagement detail
-  → native Forgejo deep link
+  → Omegon reach-back context + native Forgejo deep link
 ```
 
 This slice deliberately does **not** copy issues into Scribe-owned tasks, write Flynt files, mutate Forgejo, mirror Git repositories, or ingest GitHub.
@@ -75,10 +75,12 @@ The fixture must include seeded Forgejo issues because the public GitHub reposit
 4. Restarting Scribe rebuilds or restores the same current projection without duplicating observations.
 5. The API returns a workspace-scoped engagement view and stable paginated work query with explicit source freshness and warnings.
 6. The Workbench shows Attention and Engagement detail, including why each item is highlighted, and links to Forgejo for native operations.
-7. A Forgejo outage preserves last-known-good data, marks it stale, and does not present an empty workspace as current truth.
-8. Revoking repository access removes the repository from subsequent authorized projections and its searchable content within a measured bound.
-9. Backup and restore reproduce the workspace, installation metadata, engagement bindings, observations, and projection on the Hub deployment.
-10. Logs and metrics expose correlation IDs and health without leaking issue bodies, repository credentials, webhook payloads, or private titles.
+7. With a read-only delegated grant, Omegon can reach back through Scribe's MCP server to list the engagement, retrieve bounded work context, explain freshness/attention, and obtain canonical Scribe/Forgejo links without receiving issue bodies or unrestricted workspace dumps.
+8. The HTTP and MCP representations pass conformance fixtures for identity, freshness, redaction, pagination, and authorization; both invoke the same application policy boundary.
+9. A Forgejo outage preserves last-known-good data, marks it stale in HTTP and MCP, and does not present an empty workspace as current truth.
+10. Revoking repository or MCP-grant access removes data from subsequent authorized projections and searchable/tool output within a measured bound.
+11. Backup and restore reproduce the workspace, installation metadata, engagement bindings, observations, and projection on the Hub deployment.
+12. Logs and metrics expose correlation IDs and health without leaking issue bodies, repository credentials, webhook payloads, private titles, MCP arguments, or tool results.
 
 ### First mutation proof
 
@@ -101,7 +103,7 @@ No bulk, cross-authority, assignment, relation, comment, or mirroring mutation s
 - Bidirectional issue synchronization or Git repository mirroring
 - Markplane mutation from Scribe; the first Markplane integration is a read-only repository source
 - Flynt task materialization
-- Omegon execution ingestion or agent-initiated mutation
+- Omegon execution ingestion or agent-initiated mutation; v0.1 MCP is read-only reach-back context
 - Notifications and external delivery channels
 - Custom workflows, arbitrary fields, configurable ranking formulas, and portfolio planning
 - multiple PostgreSQL primaries, read replicas, high availability, hosted multi-tenancy, billing, SCIM, SAML matrices, regional replication, and compliance bundles
@@ -115,7 +117,7 @@ No bulk, cross-authority, assignment, relation, comment, or mirroring mutation s
 | 1 | Minimal upstream contracts | Concrete authority/installation identity, workspace scope, actor refs, tombstones, revision and source freshness fixtures in `styrene-work`. |
 | 2 | Domain and PostgreSQL | Workspace, installation, binding, engagement, observation, cursor, and projection migrations with isolation/restart tests. |
 | 3 | Forgejo observation | Seeded fixture reconciles idempotently; stale/outage/access-revocation cases pass. |
-| 4 | Read API and projection | Stable query/cursor behavior and deterministic attention reasons pass contract tests. |
+| 4 | Read API, MCP, and projection | Stable HTTP query/cursor behavior, deterministic attention reasons, bounded MCP resources/tools, delegation, and HTTP↔MCP conformance pass contract tests. |
 | 5 | Browser slice | Primary workflow passes responsive/accessibility E2E tests against realistic seeded data. |
 | 6 | Hub dogfood | Backup/restore, restart, upgrade, metrics, and degraded-source drill pass on Brutus. |
 | 7 | Guarded mutation | One issue-state command passes conflict, timeout, replay, permission, and reconciliation tests. |
@@ -142,7 +144,7 @@ No item in this order implies hosted SaaS, multi-tenant billing, enterprise iden
 ## Resolved decisions
 
 - Forgejo-first and read-only is the initial slice.
-- The first UI workflow is Attention → Engagement → native issue.
+- The first UI workflow is Attention → Engagement → native issue; the corresponding agent workflow is read-only MCP reach-back to the same engagement projection.
 - `scribe`, `styrene-work`, and `styrene-hub` form the initial cross-repo fixture.
 - The service is a modular monolith with one small PostgreSQL primary on Hub.
 - Provider mutation is separately gated and begins with one issue-state transition.

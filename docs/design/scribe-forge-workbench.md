@@ -24,7 +24,7 @@ The initial product is not an enterprise SaaS and not a general distributed-larg
 ## Target outcomes
 
 - A modular-monolith Scribe service that is part of the `styrene-hub` lab nucleus.
-- A browser workbench for a small team coordinating several repositories, Forgejo objects, Markplane artifacts, and Omegon activity inside one operator-owned environment.
+- A browser workbench plus versioned HTTP API and first-class read-only MCP server for a small team coordinating several repositories, Forgejo objects, Markplane artifacts, and Omegon activity inside one operator-owned environment. All three surfaces share the same workspace-scoped use cases and provenance.
 - Explicit authority, provenance, native lifecycle, revision, and conflict semantics through `styrene-work`.
 - Clear repository-local ownership for Markplane, Flynt, and Omegon without making any of them the shared coordination backend.
 - Zero dependency on a vendor entitlement service for self-hosted operation.
@@ -50,7 +50,7 @@ This is a sizing target, not a hard-coded product license limit. The design must
 ## Program constraints
 
 - Preserve useful forge clients, authentication, engagement concepts, migration tests, and extension tooling where sound.
-- Make Markplane the repository-local planning authority; Scribe may project and relate its artifacts but must not turn Git into a central multi-user database.
+- Make coordination reach-back: Flynt, Omegon, Auspex, and automation call Scribe's network API/MCP boundary for shared state; Scribe does not mount or crawl their local stores. v0.1 MCP is remote Streamable HTTP and read-only; any later stdio support is only a stateless proxy.
 - Rewrite the issue↔Codex-task-file architecture rather than preserving it as a product mode. A one-way legacy importer is created only if non-empty deployed state is discovered.
 - Do not duplicate Git hosting, pull requests, CI, registry, or repository administration already supplied by Forgejo.
 - Do not implement enterprise or hosted-SaaS machinery in anticipation: multi-tenant billing, SCIM, SAML matrices, HA workers, regional replication, arbitrary workflow engines, compliance bundles, and portfolio finance are deferred.
@@ -90,7 +90,7 @@ The architecture separates four authorities:
 - **Markplane** owns repository-local planning artifacts and Git-native project context.
 - **Forgejo** owns repositories, issues, pull requests, reviews, checks, releases, and repository administration.
 - **Omegon** owns execution sessions, plans, specifications, and runtime evidence.
-- **Scribe** owns the shared lab workspace, engagements, cross-authority relations, attention projection, integration health, and command/audit evidence.
+- **Scribe** owns the shared lab workspace, engagements, cross-authority relations, attention projection, integration health, API/MCP reach-back boundary, and command/audit evidence.
 
 `styrene-work` describes these objects without transferring ownership. Flynt and Auspex consume bounded projections according to their own product roles.
 
@@ -105,6 +105,8 @@ Future scale is protected by opaque stable IDs, workspace-scoped rows, explicit 
 - Scribe remains the shared coordination authority and does not become a generic task database.
 - Enterprise capabilities require measured triggers before entering scope.
 - Audit, backup, export, identity, administration, and interoperability remain available in self-hosted operation without remote entitlement checks.
+- Shared coordination uses reach-back to Scribe's versioned HTTP API; authorized agents use a first-class bounded MCP server over the same application services.
+- Local products retain local authority and operation during Scribe outages; Scribe never requires direct access to their repositories or databases.
 
 ## Open Questions
 
