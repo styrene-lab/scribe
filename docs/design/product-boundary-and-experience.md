@@ -6,14 +6,12 @@ tags = ["design", "product", "ux"]
 
 [data]
 title = "Product Boundary and Workbench Experience"
-status = "exploring"
+status = "resolved"
 issue_type = "design"
 priority = 1
 parent = "12310d63-358d-424c-a679-0f4dcde22ac5"
 dependencies = []
-open_questions = [
-  "What freshness threshold is acceptable during Hub dogfood before source state is marked stale?",
-]
+open_questions = []
 +++
 
 ## Overview
@@ -89,6 +87,7 @@ Reproduce only the information required for cross-repository coordination: issue
 - Mobile v0.1 supports Attention, Engagement detail, freshness disclosure, and native deep links; workspace/provider administration may require a wider viewport.
 - First-run setup must distinguish missing installation, invalid credentials, no bound repositories, empty repository, permission denied, refresh in progress, and provider unavailable.
 - A seeded demonstration engagement is required for acceptance; empty-state polish cannot substitute for realistic work.
+- Current state requires a successful observation within 15 minutes under normal Hub conditions. At 15 minutes without a successful refresh, the source and every dependent projection visibly become stale; an explicit refresh failure may mark stale earlier while retaining last-known-good data.
 
 ## Resolved decisions
 
@@ -98,7 +97,8 @@ Reproduce only the information required for cross-repository coordination: issue
 - Native Forgejo screens remain authoritative for issue operations and repository administration.
 - Desktop is primary, while mobile read/navigation remains supported from 320 px.
 - Current, stale, inferred, pending, conflicted, and unavailable are distinct product states.
+- Fifteen minutes without successful normal-operation observation is the dogfood stale threshold; explicit refresh failure may surface staleness sooner.
 
 ## Open Questions
 
-- What freshness threshold is acceptable during Hub dogfood before source state is marked stale?
+None for the v0.1 product boundary. Reopen when dogfood evidence changes the primary job or freshness objective.

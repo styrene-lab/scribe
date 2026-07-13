@@ -6,14 +6,12 @@ tags = ["design", "security", "signum", "identity"]
 
 [data]
 title = "Identity, Membership, Authorization, and Security"
-status = "exploring"
+status = "resolved"
 issue_type = "design"
 priority = 1
 parent = "12310d63-358d-424c-a679-0f4dcde22ac5"
 dependencies = ["558e2f46-63d5-4b59-9b00-9090c2325ec4", "d608e746-2624-4f32-ae1a-a35e212bca84"]
-open_questions = [
-  "What exact Signum token-revocation mechanism must exist before Scribe leaves lab-only dogfood?",
-]
+open_questions = []
 +++
 
 ## Overview
@@ -85,7 +83,8 @@ There are no custom roles, repository-scoped Scribe roles, policy language, SCIM
 - Membership suspension/deletion revokes all Scribe sessions for that subject in the same transaction.
 - Role reduction increments a subject authorization generation; requests with older session generation are rejected.
 - Signum access/ID tokens are accepted only during OIDC callback and are not treated as long-lived Scribe sessions.
-- Signum does not currently provide token revocation/introspection; therefore account disablement outside Scribe is bounded by short Signum token lifetime plus Scribe membership/session checks. External exposure beyond the lab requires a concrete revocation or introspection integration.
+- Signum's future revocation endpoint is not a v0.x dependency. Before exposure beyond lab-only dogfood, Scribe requires one of two verified profiles: OIDC back-channel logout/security-event delivery keyed by issuer+subject+session with retry/replay protection, or token introspection checked on sensitive actions and at most every five minutes for active sessions. If Signum supports neither, external exposure is blocked.
+- Any verified disable/logout event revokes all Scribe sessions and read-only MCP grants for the Signum subject and increments the authorization generation. Delivery is idempotent and audited; provider identity links remain historical attribution, not login authority.
 
 ### Provider identity linking
 
@@ -136,7 +135,8 @@ Audit is append-only at the application layer with sequence, correlation ID, act
 - Agent commands are absent in v0.1; future delegation is explicit, scoped, short-lived, and dual-attributed.
 - Complete export is Administrator-only.
 - Local hash-chained audit is tamper-evident, not tamper-proof against Hub root.
+- Lab dogfood may rely on bounded Scribe session expiry and membership checks; external exposure requires verified Signum back-channel logout/security events or introspection with a five-minute maximum active-session check interval.
 
 ## Open Questions
 
-- What exact Signum token-revocation mechanism must exist before Scribe leaves lab-only dogfood?
+None for lab dogfood. External exposure is explicitly gated on a verified Signum revocation profile as specified above.
