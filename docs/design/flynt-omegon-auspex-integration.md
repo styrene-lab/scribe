@@ -6,14 +6,12 @@ tags = ["design", "integration", "flynt", "omegon", "auspex"]
 
 [data]
 title = "Flynt, Omegon, and Auspex Integration Boundaries"
-status = "exploring"
+status = "resolved"
 issue_type = "design"
 priority = 2
 parent = "12310d63-358d-424c-a679-0f4dcde22ac5"
 dependencies = ["ffc9b33a-5402-46ad-9525-a7a8ee1e0bff", "19da03dc-35e0-4301-95ec-9101e040ee8b", "3d380a3e-ab56-46d2-a2a9-c34f0e61f13e"]
-open_questions = [
-  "Which narrow read-only Auspex projection, if any, is justified after correlation/deep-link handoff proves insufficient?",
-]
+open_questions = []
 +++
 
 ## Overview
@@ -113,4 +111,4 @@ Canonical shared links are HTTPS Scribe URLs containing opaque workspace plus en
 
 ## Open Questions
 
-- Which narrow read-only Auspex projection, if any, is justified after correlation/deep-link handoff proves insufficient?
+None for v0.x. Auspex begins with correlation/deep-link handoff; a direct projection requires a separately evidenced workflow.
