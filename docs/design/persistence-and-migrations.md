@@ -6,7 +6,7 @@ tags = ["design", "storage", "postgresql", "backup", "migration"]
 
 [data]
 title = "Persistence, Indexing, and Migration Architecture"
-status = "seed"
+status = "resolved"
 issue_type = "design"
 priority = 2
 parent = "12310d63-358d-424c-a679-0f4dcde22ac5"

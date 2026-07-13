@@ -12,12 +12,12 @@ priority = 2
 parent = "12310d63-358d-424c-a679-0f4dcde22ac5"
 dependencies = []
 open_questions = [
-  "[assumption] Markplane"s documented file format will remain stable enough for a compatibility adapter.",
+  "[assumption] Markplane's documented file format will remain stable enough for a compatibility adapter.",
   "How does Scribe discover the canonical default branch and repository revision for local versus Forgejo-hosted clones?",
   "What is the precise tombstone rule when an item disappears from one Git revision?",
   "Should Markplane epics relate to Scribe engagements automatically by configuration, or only through explicit operator action?",
   "Which custom workflow metadata must remain in a typed facet rather than neutral core?",
-  "What deep-link contract works when Markplane"s local UI is not reachable from the browser running Scribe?",
+  "What deep-link contract works when Markplane's local UI is not reachable from the browser running Scribe?",
 ]
 +++
 

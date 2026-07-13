@@ -6,16 +6,12 @@ tags = ["design", "roadmap", "delivery", "vertical-slice"]
 
 [data]
 title = "Program Sequencing and First Vertical Slice"
-status = "exploring"
+status = "resolved"
 issue_type = "design"
 priority = 0
 parent = "12310d63-358d-424c-a679-0f4dcde22ac5"
 dependencies = ["558e2f46-63d5-4b59-9b00-9090c2325ec4", "38a451a8-34b3-4891-a277-4f6b1ab735ac", "ffc9b33a-5402-46ad-9525-a7a8ee1e0bff", "80baa185-9b1d-4886-9eb8-0aa9c5a65b02"]
-open_questions = [
-  "What current Scribe installation data must survive the first incompatible release?",
-  "Which upstream `styrene-work` contract changes block the slice and which can follow it?",
-  "What release gate authorizes enabling provider mutations?",
-]
+open_questions = []
 +++
 
 ## Overview
@@ -126,6 +122,12 @@ No bulk, cross-authority, assignment, relation, comment, or mirroring mutation s
 
 GitHub support begins only after Gate 6. Markplane becomes the next source adapter after Hub dogfood because it proves cross-authority composition rather than merely adding another forge. Mirroring remains outside the plan until dogfood evidence demonstrates that observation plus native deep links is insufficient.
 
+### Gate prerequisites now fixed
+
+- **Legacy data:** no discovered deployment data must survive. The first incompatible release is a clean break; a bounded offline importer is created only when an operator presents non-empty legacy state.
+- **Upstream contract:** Gate 1 blocks on concrete authority/installation identity, workspace-scoped snapshots, immutable provider actor references, tombstones, provenance/revision, source freshness, and serialization fixtures in `styrene-work`. Generic mutation envelopes, mirror/equivalence, realtime resume, PR/review/check/release core models, and cross-provider person merging follow later.
+- **Mutation authorization:** Gate 7 is the only release gate that may enable provider mutation. It requires Gates 0–6 complete plus passing permission, expected-revision conflict, idempotency/replay, timeout/indeterminate-outcome, read-after-write reconciliation, and audit-correlation tests. Mutation is disabled by default until an administrator explicitly enables that capability for the installation.
+
 ### Post-dogfood order
 
 1. Add a read-only Markplane source for the default branch of bound repositories.
@@ -145,10 +147,11 @@ No item in this order implies hosted SaaS, multi-tenant billing, enterprise iden
 - The service is a modular monolith with one small PostgreSQL primary on Hub.
 - Provider mutation is separately gated and begins with one issue-state transition.
 - GitHub ingestion and mirroring are not v0.1 requirements.
+- Gate 1's bounded `styrene-work` schema is the only upstream blocker for the read-only slice; broader work and mutation contracts follow evidence.
+- Provider mutation remains disabled until Gate 7 passes and an administrator explicitly enables the installation capability.
+- The clean break is authorized against audited state; any later-discovered non-empty legacy database uses an offline one-way importer rather than a compatibility runtime.
 
 ## Open Questions
 
-- What current Scribe installation data must survive the first incompatible release?
-- Which upstream `styrene-work` contract changes block the slice and which can follow it?
-- What release gate authorizes enabling provider mutations?
+None. Gate prerequisites are fixed above; reopen only when acceptance evidence invalidates one.
 

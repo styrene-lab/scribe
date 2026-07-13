@@ -6,7 +6,7 @@ tags = ["design", "deployment", "styrene-hub", "operations"]
 
 [data]
 title = "Styrene Hub Deployment and Operations"
-status = "seed"
+status = "resolved"
 issue_type = "design"
 priority = 3
 parent = "12310d63-358d-424c-a679-0f4dcde22ac5"

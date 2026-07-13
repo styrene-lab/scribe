@@ -6,14 +6,12 @@ tags = ["design", "migration", "refactor", "rewrite"]
 
 [data]
 title = "Legacy Migration and Repository Refactor"
-status = "exploring"
+status = "resolved"
 issue_type = "design"
 priority = 1
 parent = "12310d63-358d-424c-a679-0f4dcde22ac5"
 dependencies = ["558e2f46-63d5-4b59-9b00-9090c2325ec4", "ffc9b33a-5402-46ad-9525-a7a8ee1e0bff", "d608e746-2624-4f32-ae1a-a35e212bca84"]
-open_questions = [
-  "Has any remote operator deployed non-empty Scribe state that was not visible in the local and repository audit?",
-]
+open_questions = []
 +++
 
 ## Overview
@@ -123,4 +121,4 @@ Gate 0 is resolved for the known environment. A clean break is authorized. The s
 
 ## Open Questions
 
-- Has any remote operator deployed non-empty Scribe state that was not visible in the local and repository audit?
+None. Gate 0 uses the audited known environment. A later operator presenting non-empty legacy state receives the bounded one-way import path already defined; that possibility does not block the clean break.

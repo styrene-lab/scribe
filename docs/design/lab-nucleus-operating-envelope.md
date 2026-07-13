@@ -6,7 +6,7 @@ tags = ["design", "scale", "lab", "operations"]
 
 [data]
 title = "Lab Nucleus Operating Envelope and Scale Triggers"
-status = "exploring"
+status = "resolved"
 issue_type = "design"
 priority = 1
 parent = "12310d63-358d-424c-a679-0f4dcde22ac5"
