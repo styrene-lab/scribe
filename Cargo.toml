@@ -49,9 +49,6 @@ dirs = "6"
 zeroize = "1"
 styrene-secrets = { version = "0.1.1", features = ["file-store"] }
 
-# Codex (shared task model + serialization — lightweight, no comrak/graph deps)
-codex-models = { path = "../codex/crates/codex-models" }
-
 # Internal
 styrene-forge = { path = "crates/styrene-forge" }
 scribe = { path = "crates/scribe" }

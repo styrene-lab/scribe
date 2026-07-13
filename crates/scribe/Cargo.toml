@@ -1,14 +1,13 @@
 [package]
 name = "scribe"
-description = "Forge sync engine — bidirectional issue/task sync, engagement tracking, multi-forge coordination"
+description = "Forge reconciliation and engagement runtime for the Scribe workbench"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
 
 [features]
-default = ["codex"]
-codex = ["dep:codex-models"]
+default = []
 
 [dependencies]
 tokio.workspace = true
@@ -30,9 +29,5 @@ zeroize.workspace = true
 styrene-secrets.workspace = true
 styrene-forge.workspace = true
 
-# Optional — enables vault task file integration
-codex-models = { workspace = true, optional = true }
-
 [dev-dependencies]
 tempfile = "3"
-codex-models = { workspace = true }

@@ -2,7 +2,7 @@
 //!
 //! This crate defines the `ForgeClient` trait, typed `ForgeError`, and all
 //! associated data types for interacting with git forges (Forgejo, GitHub,
-//! GitLab). Minimal dependencies so it can be consumed by codex, omegon,
+//! forge clients, Scribe, Omegon, and other ecosystem crates.
 //! scribe, and other ecosystem crates without heavy transitive deps.
 //!
 //! Concrete client implementations (ForgejoForgeClient, GitHubForgeClient)
@@ -205,13 +205,25 @@ pub trait ForgeClient: Send + Sync {
     fn kind(&self) -> ForgeKind;
     fn endpoint(&self) -> &ForgeEndpoint;
 
-    async fn list_issues(&self, org: &str, repo: &str, opts: &ListOpts)
-        -> ForgeResult<Vec<ForgeIssue>>;
+    async fn list_issues(
+        &self,
+        org: &str,
+        repo: &str,
+        opts: &ListOpts,
+    ) -> ForgeResult<Vec<ForgeIssue>>;
     async fn get_issue(&self, org: &str, repo: &str, number: u64) -> ForgeResult<ForgeIssue>;
-    async fn create_issue(&self, org: &str, repo: &str, issue: &CreateIssue)
-        -> ForgeResult<ForgeIssue>;
+    async fn create_issue(
+        &self,
+        org: &str,
+        repo: &str,
+        issue: &CreateIssue,
+    ) -> ForgeResult<ForgeIssue>;
     async fn update_issue(
-        &self, org: &str, repo: &str, number: u64, update: &UpdateIssue,
+        &self,
+        org: &str,
+        repo: &str,
+        number: u64,
+        update: &UpdateIssue,
     ) -> ForgeResult<ForgeIssue>;
 
     async fn list_labels(&self, org: &str, repo: &str) -> ForgeResult<Vec<ForgeLabel>>;
@@ -221,7 +233,10 @@ pub trait ForgeClient: Send + Sync {
     async fn create_repo(&self, org: &str, repo: &CreateRepo) -> ForgeResult<ForgeRepo>;
 
     async fn create_webhook(
-        &self, org: &str, repo: &str, hook: &CreateWebhook,
+        &self,
+        org: &str,
+        repo: &str,
+        hook: &CreateWebhook,
     ) -> ForgeResult<ForgeWebhook>;
 }
 
@@ -269,12 +284,30 @@ mod tests {
 
     #[test]
     fn forge_error_from_status() {
-        assert!(matches!(ForgeError::from_status(401, "x".into()), ForgeError::Unauthorized(_)));
-        assert!(matches!(ForgeError::from_status(403, "x".into()), ForgeError::Forbidden(_)));
-        assert!(matches!(ForgeError::from_status(404, "x".into()), ForgeError::NotFound(_)));
-        assert!(matches!(ForgeError::from_status(422, "x".into()), ForgeError::Validation(_)));
-        assert!(matches!(ForgeError::from_status(429, "x".into()), ForgeError::RateLimited { .. }));
-        assert!(matches!(ForgeError::from_status(500, "x".into()), ForgeError::Api { status: 500, .. }));
+        assert!(matches!(
+            ForgeError::from_status(401, "x".into()),
+            ForgeError::Unauthorized(_)
+        ));
+        assert!(matches!(
+            ForgeError::from_status(403, "x".into()),
+            ForgeError::Forbidden(_)
+        ));
+        assert!(matches!(
+            ForgeError::from_status(404, "x".into()),
+            ForgeError::NotFound(_)
+        ));
+        assert!(matches!(
+            ForgeError::from_status(422, "x".into()),
+            ForgeError::Validation(_)
+        ));
+        assert!(matches!(
+            ForgeError::from_status(429, "x".into()),
+            ForgeError::RateLimited { .. }
+        ));
+        assert!(matches!(
+            ForgeError::from_status(500, "x".into()),
+            ForgeError::Api { status: 500, .. }
+        ));
     }
 
     #[test]

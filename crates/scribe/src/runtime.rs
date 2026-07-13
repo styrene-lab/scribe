@@ -8,27 +8,21 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use chrono::Utc;
 use serde_json::{Value, json};
-use tracing::info;
 use styrene_secrets::ExposeSecret;
+use tracing::info;
 use zeroize::Zeroizing;
 
-use crate::auth::token_store::TokenSource;
 use crate::auth::TokenStore;
+use crate::auth::token_store::TokenSource;
 use crate::clients::forgejo::ForgejoForgeClient;
 use crate::clients::github::GitHubForgeClient;
-use crate::forge::{
-    CreateIssue, ForgeClient, ForgeEndpoint, ForgeKind, IssueState, ListOpts,
-};
+use crate::forge::{CreateIssue, ForgeClient, ForgeEndpoint, ForgeKind, IssueState, ListOpts};
 use crate::store::{ScribeConfig, SyncStore};
 use crate::sync::{IssueMap, SyncEngine, SyncOp};
 
 /// Known secret names that scribe accepts via bootstrap_secrets.
 /// Any keys not in this list are dropped with a warning.
-const ACCEPTED_SECRETS: &[&str] = &[
-    "GITHUB_TOKEN",
-    "SCRIBE_GITHUB_CLIENT_ID",
-    "FORGEJO_TOKEN",
-];
+const ACCEPTED_SECRETS: &[&str] = &["GITHUB_TOKEN", "SCRIBE_GITHUB_CLIENT_ID", "FORGEJO_TOKEN"];
 
 /// The scribe runtime — holds config, sync store, and provides tool operations.
 pub struct ScribeRuntime {
@@ -112,7 +106,11 @@ impl ScribeRuntime {
             // that were in the first call but not the second.
             self.bootstrapped_secrets.insert(key, Zeroizing::new(value));
         }
-        info!(new = new_count, updated = updated_count, "bootstrapped secrets merged");
+        info!(
+            new = new_count,
+            updated = updated_count,
+            "bootstrapped secrets merged"
+        );
         self.extension_mode = true;
     }
 
@@ -131,26 +129,20 @@ impl ScribeRuntime {
             }
         };
 
-        let mut has_codex = false;
         let repos: Vec<Value> = engagement
             .repos
             .iter()
             .map(|r| {
-                let vault_connected = r.codex_vault_root.is_some();
-                if vault_connected {
-                    has_codex = true;
-                }
                 json!({
                     "repo": r.full_name(),
                     "sync_issues": r.sync_issues,
                     "sync_prs": r.sync_prs,
                     "local_path": r.local_path,
-                    "codex_vault": vault_connected,
                 })
             })
             .collect();
 
-        let mut result = json!({
+        let result = json!({
             "engagement": engagement.name,
             "status": format!("{:?}", engagement.status).to_lowercase(),
             "forge": {
@@ -161,15 +153,6 @@ impl ScribeRuntime {
             "repos": repos,
             "repo_count": repos.len(),
         });
-
-        if !has_codex {
-            let config_path = self.config_path.display().to_string();
-            result["hint"] = json!(format!(
-                "Synced issues are tracked in scribe's database. \
-                 To also create codex task files, add codex_vault_root \
-                 to your repo bindings in {config_path}."
-            ));
-        }
 
         result
     }
@@ -296,12 +279,11 @@ impl ScribeRuntime {
         }))
     }
 
-    /// Trigger issue sync for a repo (or all repos).
+    /// Trigger read-only issue reconciliation for a repo (or all repos).
     ///
-    /// Pull: detects new/changed forge issues, records in sync.db.
-    /// With codex feature: also writes task markdown files to vault.
-    /// Backfill (codex): writes task files for existing maps missing on disk.
-    /// Push (codex): pushes mapped codex task changes back to forge.
+    /// Detects new or changed forge issues and records the observed mapping
+    /// in Scribe's local legacy store. It never writes local task files or
+    /// pushes changes back to the forge.
     pub async fn sync_issues(&self, repo_filter: Option<&str>) -> Result<Value> {
         let engagement = self
             .config
@@ -328,32 +310,14 @@ impl ScribeRuntime {
                 .get_maps(&binding.forge_org, &binding.forge_repo)?;
 
             let board_id = binding.stable_id();
-            #[allow(unused_assignments)]
-            let mut pull_count = 0usize;
-            #[allow(unused_mut)]
-            let mut tasks_written = 0usize;
-            #[allow(unused_mut)]
-            let mut backfilled = 0usize;
-            #[allow(unused_mut)]
-            let mut push_count = 0usize;
 
             // ── Pull: detect changes on forge ───────────────────────────
-            match engine.pull_issues(binding, &maps).await {
+            let pull_count = match engine.pull_issues(binding, &maps).await {
                 Ok(ops) => {
-                    pull_count = ops.len();
+                    let pull_count = ops.len();
                     for op in &ops {
                         match op {
                             SyncOp::CreateLocal { issue, local_id } => {
-                                #[cfg(feature = "codex")]
-                                if let Some(ref vp) = binding.vault_task_path() {
-                                    let task = crate::mapper::issue_to_task_with_id(
-                                        issue, board_id, *local_id,
-                                    );
-                                    if crate::codex_bridge::write_task(vp, &task).is_ok() {
-                                        tasks_written += 1;
-                                    }
-                                }
-
                                 // Compute hash now so the next sync doesn't trigger
                                 // a redundant UpdateLocal for this issue
                                 let hash = crate::sync::issue_hash(issue);
@@ -375,41 +339,20 @@ impl ScribeRuntime {
                                 issue,
                                 new_hash,
                             } => {
-                                #[allow(unused_mut)]
-                                let mut conflict_skipped = false;
-
-                                #[cfg(feature = "codex")]
-                                if let Some(ref vp) = binding.vault_task_path() {
-                                    let task = crate::mapper::issue_to_task_with_id(
-                                        issue, board_id, *local_id,
-                                    );
-                                    let last_synced = maps
-                                        .iter()
-                                        .find(|m| m.forge_issue_number == issue.number)
-                                        .map(|m| m.last_synced)
-                                        .unwrap_or_else(Utc::now);
-                                    match crate::codex_bridge::write_task_if_unchanged(vp, &task, last_synced) {
-                                        Ok(Some(_)) => tasks_written += 1,
-                                        Ok(None) => conflict_skipped = true,
-                                        Err(e) => tracing::warn!(error = %e, "failed to write task"),
-                                    }
-                                }
-
-                                if !conflict_skipped {
-                                    if let Some(mut map) = maps
-                                        .iter()
-                                        .find(|m| m.forge_issue_number == issue.number)
-                                        .cloned()
-                                    {
-                                        map.last_hash = Some(new_hash.clone());
-                                        map.last_synced = Utc::now();
-                                        let _ = self.store.upsert_map(&map);
-                                    }
+                                if let Some(mut map) = maps
+                                    .iter()
+                                    .find(|m| m.forge_issue_number == issue.number)
+                                    .cloned()
+                                {
+                                    map.last_hash = Some(new_hash.clone());
+                                    map.last_synced = Utc::now();
+                                    let _ = self.store.upsert_map(&map);
                                 }
                             }
                             _ => {}
                         }
                     }
+                    pull_count
                 }
                 Err(e) => {
                     results.push(json!({
@@ -419,133 +362,11 @@ impl ScribeRuntime {
                     }));
                     continue;
                 }
-            }
-
-            // ── Backfill (codex only): write task files for existing maps ──
-            #[cfg(feature = "codex")]
-            if let Some(ref vp) = binding.vault_task_path() {
-                let all_maps = self
-                    .store
-                    .get_maps(&binding.forge_org, &binding.forge_repo)
-                    .unwrap_or_default();
-
-                let missing: Vec<&IssueMap> = all_maps
-                    .iter()
-                    .filter(|m| !vp.task_file(m.local_id).exists())
-                    .collect();
-
-                if !missing.is_empty() {
-                    // Fetch open issues first
-                    let mut all_issues = client
-                        .list_issues(
-                            &binding.forge_org,
-                            &binding.forge_repo,
-                            &ListOpts::default(),
-                        )
-                        .await
-                        .unwrap_or_default();
-
-                    // Check if any missing maps point to issues not in the open set
-                    let still_missing: Vec<&&IssueMap> = missing
-                        .iter()
-                        .filter(|m| !all_issues.iter().any(|i| i.number == m.forge_issue_number))
-                        .collect();
-
-                    // If so, also fetch closed issues (one additional API call)
-                    if !still_missing.is_empty() {
-                        if let Ok(closed) = client
-                            .list_issues(
-                                &binding.forge_org,
-                                &binding.forge_repo,
-                                &ListOpts {
-                                    state: Some(IssueState::Closed),
-                                    ..Default::default()
-                                },
-                            )
-                            .await
-                        {
-                            all_issues.extend(closed);
-                        }
-                    }
-
-                    for map in &missing {
-                        if let Some(issue) = all_issues.iter().find(|i| i.number == map.forge_issue_number) {
-                            let task = crate::mapper::issue_to_task_with_id(
-                                issue, board_id, map.local_id,
-                            );
-                            if crate::codex_bridge::write_task(vp, &task).is_ok() {
-                                let hash = crate::sync::issue_hash(issue);
-                                let mut updated_map = (*map).clone();
-                                updated_map.last_hash = Some(hash);
-                                updated_map.last_synced = Utc::now();
-                                let _ = self.store.upsert_map(&updated_map);
-                                backfilled += 1;
-                            }
-                        }
-                    }
-
-                    if backfilled > 0 {
-                        info!(
-                            repo = %binding.full_name(),
-                            count = backfilled,
-                            "backfilled task files for existing issue maps"
-                        );
-                    }
-                }
-            }
-
-            // ── Push (codex only): mapped task changes → forge ──────────
-            #[cfg(feature = "codex")]
-            if let Some(ref vp) = binding.vault_task_path() {
-                let fresh_maps = self
-                    .store
-                    .get_maps(&binding.forge_org, &binding.forge_repo)
-                    .unwrap_or_default();
-
-                if let Ok(local_tasks) = crate::codex_bridge::read_tasks(vp) {
-                    let push_items: Vec<_> = local_tasks
-                        .iter()
-                        .filter(|t| fresh_maps.iter().any(|m| m.local_id == t.id.0))
-                        .map(|t| {
-                            let state = match t.status {
-                                codex_models::task::TaskStatus::Done
-                                | codex_models::task::TaskStatus::Archived => IssueState::Closed,
-                                _ => IssueState::Open,
-                            };
-                            (t.id.0, t.title.clone(), t.description.clone(), state, t.tags.clone())
-                        })
-                        .collect();
-
-                    if !push_items.is_empty() {
-                        if let Ok(ops) = engine
-                            .push_changes(binding, &fresh_maps, &push_items)
-                            .await
-                        {
-                            push_count = ops.len();
-                            for op in &ops {
-                                if let SyncOp::UpdatedRemote { local_id, new_hash, .. } = op {
-                                    if let Some(mut map) = fresh_maps
-                                        .iter()
-                                        .find(|m| m.local_id == *local_id)
-                                        .cloned()
-                                    {
-                                        map.last_hash = Some(new_hash.clone());
-                                        map.last_synced = Utc::now();
-                                        let _ = self.store.upsert_map(&map);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            };
 
             results.push(json!({
                 "repo": binding.full_name(),
                 "pull_operations": pull_count,
-                "push_operations": push_count,
-                "tasks_written": tasks_written,
-                "backfilled": backfilled,
                 "status": "synced",
             }));
         }
@@ -569,11 +390,7 @@ impl ScribeRuntime {
     }
 
     /// Get timeline — recent work logs + forge activity.
-    pub async fn timeline(
-        &self,
-        _repo_filter: Option<&str>,
-        limit: usize,
-    ) -> Result<Value> {
+    pub async fn timeline(&self, _repo_filter: Option<&str>, limit: usize) -> Result<Value> {
         // Work logs from local store
         let logs = self.store.recent_work_logs(limit)?;
         let log_entries: Vec<Value> = logs
@@ -658,7 +475,10 @@ impl ScribeRuntime {
                         format!(
                             "Token for {host} expired at {}. Re-authenticate: \
                              scribe-agent auth {}",
-                            stored.expires_at.map(|t| t.to_rfc3339()).unwrap_or_default(),
+                            stored
+                                .expires_at
+                                .map(|t| t.to_rfc3339())
+                                .unwrap_or_default(),
                             match endpoint.kind {
                                 ForgeKind::GitHub => "github",
                                 ForgeKind::Forgejo => "forgejo",
@@ -690,12 +510,8 @@ impl ScribeRuntime {
         }
 
         match endpoint.kind {
-            ForgeKind::Forgejo => {
-                Ok(Box::new(ForgejoForgeClient::new(endpoint.clone(), token)))
-            }
-            ForgeKind::GitHub => {
-                Ok(Box::new(GitHubForgeClient::new(endpoint.clone(), token)))
-            }
+            ForgeKind::Forgejo => Ok(Box::new(ForgejoForgeClient::new(endpoint.clone(), token))),
+            ForgeKind::GitHub => Ok(Box::new(GitHubForgeClient::new(endpoint.clone(), token))),
             ForgeKind::GitLab => {
                 bail!("GitLab client not yet implemented")
             }
@@ -821,7 +637,10 @@ mod tests {
     fn accepted_secrets_filter() {
         let mut secrets = std::collections::HashMap::new();
         secrets.insert("GITHUB_TOKEN".into(), "ghp_test".into());
-        secrets.insert("ANTHROPIC_API_KEY".into(), "sk-ant-should-be-dropped".into());
+        secrets.insert(
+            "ANTHROPIC_API_KEY".into(),
+            "sk-ant-should-be-dropped".into(),
+        );
         secrets.insert("FORGEJO_TOKEN".into(), "fgt_test".into());
 
         // Simulate bootstrap

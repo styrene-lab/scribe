@@ -89,56 +89,36 @@ async fn list_labels_omegon() {
 
     println!("Labels in styrene-lab/omegon ({}):", labels.len());
     for label in &labels {
-        println!("  {} (#{}) {:?}", label.name, label.color, label.description);
+        println!(
+            "  {} (#{}) {:?}",
+            label.name, label.color, label.description
+        );
     }
 }
 
 #[tokio::test]
 #[ignore]
-async fn full_sync_dry_run() {
+async fn observe_issues_dry_run() {
     let client = github_client();
-
-    // Pull issues
     let issues = client
         .list_issues("styrene-lab", "omegon", &ListOpts::default())
         .await
         .unwrap();
 
-    println!("Pulled {} issues from styrene-lab/omegon", issues.len());
-
-    // Convert to tasks
-    let board_id = uuid::Uuid::new_v4();
-    let tasks: Vec<_> = issues
-        .iter()
-        .map(|i| scribe::mapper::issue_to_task(i, board_id))
-        .collect();
-
-    println!("Mapped to {} codex tasks:", tasks.len());
-    for task in &tasks {
+    println!("Observed {} issues from styrene-lab/omegon", issues.len());
+    for issue in &issues {
         println!(
-            "  [{}] {} (tags: {})",
-            task.column,
-            task.title,
-            task.tags.join(", ")
+            "  #{} {} [{}] {}",
+            issue.number,
+            issue.title,
+            issue.labels.join(", "),
+            issue.url
         );
     }
 
-    // Write to temp vault and read back
-    let dir = tempfile::tempdir().unwrap();
-    let vault = scribe::codex_bridge::VaultTaskPath {
-        vault_root: dir.path().to_path_buf(),
-        project_sub_path: ".codex/projects/omegon".into(),
-        project_id: uuid::Uuid::new_v4(),
-    };
-
-    let paths = scribe::codex_bridge::write_tasks(&vault, &tasks).unwrap();
-    println!(
-        "Wrote {} task files to {}",
-        paths.len(),
-        vault.tasks_dir().display()
-    );
-
-    let read_back = scribe::codex_bridge::read_tasks(&vault).unwrap();
-    assert_eq!(read_back.len(), tasks.len());
-    println!("Roundtrip OK — {} tasks read back", read_back.len());
+    let unique_numbers = issues
+        .iter()
+        .map(|issue| issue.number)
+        .collect::<std::collections::HashSet<_>>();
+    assert_eq!(unique_numbers.len(), issues.len());
 }

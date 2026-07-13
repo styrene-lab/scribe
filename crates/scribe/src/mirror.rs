@@ -1,7 +1,7 @@
 //! Repo mirror coordination — manage git mirrors between forges.
 //!
 //! This module coordinates repo mirroring at the application level.
-//! The actual git operations delegate to git2 (already used in codex-store).
+//! Git operations use `git2`; this module does not depend on a task-file store.
 //! Forgejo's built-in mirror feature handles the git-level sync;
 //! this module manages the higher-level coordination.
 

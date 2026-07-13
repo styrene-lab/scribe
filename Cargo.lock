@@ -194,17 +194,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "codex-models"
-version = "0.5.0"
-dependencies = [
- "anyhow",
- "chrono",
- "serde",
- "toml",
- "uuid",
-]
-
-[[package]]
 name = "core-foundation-sys"
 version = "0.8.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -841,7 +830,9 @@ dependencies = [
 
 [[package]]
 name = "omegon-extension"
-version = "0.16.1"
+version = "0.25.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "92a92797b03da96147ad3711539f5f257fb65ecb5bce0d19b5fec54c6e1db355"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1251,7 +1242,6 @@ dependencies = [
  "anyhow",
  "async-trait",
  "chrono",
- "codex-models",
  "dirs",
  "futures-util",
  "reqwest",

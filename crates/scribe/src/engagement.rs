@@ -84,36 +84,25 @@ impl Engagement {
 
 // ── Repo binding ────────────────────────────────────────────────────────────
 
-/// Binds a codex project/vault to a forge repo.
+/// Binds a forge repository to an engagement.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RepoBinding {
-    /// Codex project UUID (if this repo is tracked in a codex vault).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub codex_project_id: Option<Uuid>,
     /// Forge org/owner.
     pub forge_org: String,
     /// Forge repo name.
     pub forge_repo: String,
-    /// Local clone path on disk.
+    /// Local clone path on disk, used only by explicit local operations.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_path: Option<PathBuf>,
-    /// Sync issues ↔ codex tasks.
+    /// Observe issues from this repository.
     #[serde(default = "default_true")]
     pub sync_issues: bool,
-    /// Sync pull requests.
+    /// Observe pull requests.
     #[serde(default)]
     pub sync_prs: bool,
     /// Override forge kind (if different from the engagement's default).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forge_kind_override: Option<ForgeKind>,
-
-    // ── Codex integration (optional) ────────────────────────────────
-    /// Codex vault root path (for writing task files).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub codex_vault_root: Option<PathBuf>,
-    /// Codex project sub-path within the vault.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub codex_project_sub_path: Option<PathBuf>,
 }
 
 fn default_true() -> bool {
@@ -123,15 +112,12 @@ fn default_true() -> bool {
 impl RepoBinding {
     pub fn new(org: impl Into<String>, repo: impl Into<String>) -> Self {
         Self {
-            codex_project_id: None,
             forge_org: org.into(),
             forge_repo: repo.into(),
             local_path: None,
             sync_issues: true,
             sync_prs: false,
             forge_kind_override: None,
-            codex_vault_root: None,
-            codex_project_sub_path: None,
         }
     }
 
@@ -142,25 +128,6 @@ impl RepoBinding {
 
     /// Derive a stable, deterministic UUID from the repo binding.
     pub fn stable_id(&self) -> Uuid {
-        if let Some(id) = self.codex_project_id {
-            return id;
-        }
         Uuid::new_v5(&Uuid::NAMESPACE_URL, self.full_name().as_bytes())
-    }
-
-    /// Resolve vault task path for codex bridge, if configured.
-    /// Only available with the `codex` feature.
-    #[cfg(feature = "codex")]
-    pub fn vault_task_path(&self) -> Option<crate::codex_bridge::VaultTaskPath> {
-        let vault_root = self.codex_vault_root.clone()?;
-        let project_sub_path = self.codex_project_sub_path.clone()
-            .unwrap_or_else(|| PathBuf::from(format!(".codex/projects/{}", self.forge_repo)));
-        let project_id = self.stable_id();
-
-        Some(crate::codex_bridge::VaultTaskPath {
-            vault_root,
-            project_sub_path,
-            project_id,
-        })
     }
 }

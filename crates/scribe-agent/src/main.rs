@@ -25,9 +25,8 @@ async fn main() {
 
         Some("credential-helper") => {
             let operation = args.get(2).map(|s| s.as_str()).unwrap_or("get");
-            let token_store = scribe::auth::TokenStore::new(
-                &scribe::auth::TokenStore::default_path(),
-            );
+            let token_store =
+                scribe::auth::TokenStore::new(&scribe::auth::TokenStore::default_path());
             if let Err(e) = scribe::credential::handle_credential(operation, &token_store).await {
                 eprintln!("scribe credential-helper error: {e:#}");
                 std::process::exit(1);
@@ -35,9 +34,7 @@ async fn main() {
         }
 
         Some("token-status") => {
-            let store = scribe::auth::TokenStore::new(
-                &scribe::auth::TokenStore::default_path(),
-            );
+            let store = scribe::auth::TokenStore::new(&scribe::auth::TokenStore::default_path());
             match store.list_hosts() {
                 Ok(hosts) => {
                     if hosts.is_empty() {
@@ -153,11 +150,9 @@ async fn run_setup() -> anyhow::Result<()> {
     }
 
     // Check for GitHub token
-    let token_store = scribe::auth::TokenStore::new(
-        &scribe::auth::TokenStore::default_path(),
-    );
-    let has_github = token_store.get_token("github.com")?.is_some()
-        || std::env::var("GITHUB_TOKEN").is_ok();
+    let token_store = scribe::auth::TokenStore::new(&scribe::auth::TokenStore::default_path());
+    let has_github =
+        token_store.get_token("github.com")?.is_some() || std::env::var("GITHUB_TOKEN").is_ok();
 
     if has_github {
         println!("[ok] GitHub authentication configured");
@@ -206,9 +201,6 @@ token_secret = "GITHUB_TOKEN"
 # forge_org = "your-org"
 # forge_repo = "your-repo"
 # sync_issues = true
-# # Optional: connect to a codex vault
-# # codex_vault_root = "/path/to/your/codex-vault"
-# # codex_project_sub_path = ".codex/projects/your-repo"
 "#;
         std::fs::create_dir_all(&data_dir)?;
         std::fs::write(&config_path, default_config)?;
@@ -231,26 +223,22 @@ token_secret = "GITHUB_TOKEN"
 }
 
 async fn run_auth(forge: &str) -> anyhow::Result<()> {
-    let token_store = scribe::auth::TokenStore::new(
-        &scribe::auth::TokenStore::default_path(),
-    );
+    let token_store = scribe::auth::TokenStore::new(&scribe::auth::TokenStore::default_path());
 
     let client_id = match forge {
-        "github" => {
-            std::env::var("SCRIBE_GITHUB_CLIENT_ID").unwrap_or_else(|_| {
-                eprintln!("Set SCRIBE_GITHUB_CLIENT_ID to your GitHub OAuth App client ID.");
-                eprintln!();
-                eprintln!("Create one at: https://github.com/settings/applications/new");
-                eprintln!("  Application name: scribe");
-                eprintln!("  Homepage URL:     https://github.com/styrene-lab/scribe");
-                eprintln!("  Device flow:      enabled");
-                eprintln!("  Callback URL:     (leave blank)");
-                eprintln!();
-                eprintln!("Or use a personal access token instead:");
-                eprintln!("  export GITHUB_TOKEN=ghp_your_token_here");
-                std::process::exit(1);
-            })
-        }
+        "github" => std::env::var("SCRIBE_GITHUB_CLIENT_ID").unwrap_or_else(|_| {
+            eprintln!("Set SCRIBE_GITHUB_CLIENT_ID to your GitHub OAuth App client ID.");
+            eprintln!();
+            eprintln!("Create one at: https://github.com/settings/applications/new");
+            eprintln!("  Application name: scribe");
+            eprintln!("  Homepage URL:     https://github.com/styrene-lab/scribe");
+            eprintln!("  Device flow:      enabled");
+            eprintln!("  Callback URL:     (leave blank)");
+            eprintln!();
+            eprintln!("Or use a personal access token instead:");
+            eprintln!("  export GITHUB_TOKEN=ghp_your_token_here");
+            std::process::exit(1);
+        }),
         other => {
             anyhow::bail!("unknown forge: {other}. Supported: github");
         }
@@ -258,22 +246,21 @@ async fn run_auth(forge: &str) -> anyhow::Result<()> {
 
     let config = scribe::auth::device_flow::DeviceFlowConfig::github(&client_id);
 
-    let _token = scribe::auth::device_flow::run_device_flow(
-        &config,
-        &token_store,
-        |device| {
-            println!();
-            println!("  Open: {}", device.verification_uri);
-            println!("  Enter code: {}", device.user_code);
-            println!();
-            println!("  Waiting for authorization...");
-        },
-    )
+    let _token = scribe::auth::device_flow::run_device_flow(&config, &token_store, |device| {
+        println!();
+        println!("  Open: {}", device.verification_uri);
+        println!("  Enter code: {}", device.user_code);
+        println!();
+        println!("  Waiting for authorization...");
+    })
     .await?;
 
     println!();
     println!("Authenticated with github.com");
-    println!("Token stored at: {}", scribe::auth::TokenStore::default_path().display());
+    println!(
+        "Token stored at: {}",
+        scribe::auth::TokenStore::default_path().display()
+    );
 
     Ok(())
 }

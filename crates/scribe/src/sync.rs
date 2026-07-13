@@ -1,8 +1,4 @@
-//! Forge sync engine — detects changes between local state and remote forge.
-//!
-//! The core engine works with `ForgeIssue` directly — no codex dependency.
-//! When the `codex` feature is enabled, the runtime layer uses `mapper` to
-//! convert issues to codex Tasks and `codex_bridge` to write task files.
+//! Forge reconciliation engine — detects changes in remote forge observations.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -31,7 +27,12 @@ fn issue_state_str(state: IssueState) -> &'static str {
 }
 
 pub fn issue_hash(issue: &ForgeIssue) -> String {
-    content_hash(&issue.title, &issue.body, issue_state_str(issue.state), &issue.labels)
+    content_hash(
+        &issue.title,
+        &issue.body,
+        issue_state_str(issue.state),
+        &issue.labels,
+    )
 }
 
 // ── Sync tracking (shared with mapper) ──────────────────────────────────────
@@ -39,7 +40,7 @@ pub fn issue_hash(issue: &ForgeIssue) -> String {
 /// Tracks the mapping between a local record and a forge issue.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IssueMap {
-    /// Local record ID (codex task UUID when codex feature is on, or a scribe-generated UUID).
+    /// Scribe-local observation record ID.
     pub local_id: Uuid,
     pub board_id: Uuid,
     pub forge_org: String,
@@ -58,10 +59,7 @@ pub struct IssueMap {
 #[derive(Debug, Clone)]
 pub enum SyncOp {
     /// New issue found on forge — create a local record.
-    CreateLocal {
-        issue: ForgeIssue,
-        local_id: Uuid,
-    },
+    CreateLocal { issue: ForgeIssue, local_id: Uuid },
     /// Existing mapped issue changed on forge — update local record.
     UpdateLocal {
         local_id: Uuid,
@@ -69,10 +67,7 @@ pub enum SyncOp {
         new_hash: String,
     },
     /// Local record pushed to forge — new issue created.
-    CreatedRemote {
-        local_id: Uuid,
-        issue_number: u64,
-    },
+    CreatedRemote { local_id: Uuid, issue_number: u64 },
     /// Local record pushed to forge — existing issue updated.
     UpdatedRemote {
         local_id: Uuid,
@@ -84,7 +79,7 @@ pub enum SyncOp {
 // ── Sync engine ─────────────────────────────────────────────────────────────
 
 /// The sync engine detects changes between local state and a remote forge.
-/// It operates on `ForgeIssue` directly — no codex dependency.
+/// It operates directly on provider observations.
 pub struct SyncEngine<'a> {
     client: &'a dyn ForgeClient,
 }
@@ -102,7 +97,11 @@ impl<'a> SyncEngine<'a> {
     ) -> ForgeResult<Vec<SyncOp>> {
         let issues = self
             .client
-            .list_issues(&binding.forge_org, &binding.forge_repo, &ListOpts::default())
+            .list_issues(
+                &binding.forge_org,
+                &binding.forge_repo,
+                &ListOpts::default(),
+            )
             .await?;
 
         info!(
@@ -116,7 +115,10 @@ impl<'a> SyncEngine<'a> {
         for issue in issues {
             let hash = issue_hash(&issue);
 
-            match existing_maps.iter().find(|m| m.forge_issue_number == issue.number) {
+            match existing_maps
+                .iter()
+                .find(|m| m.forge_issue_number == issue.number)
+            {
                 Some(map) => {
                     if map.last_hash.as_deref() != Some(&hash) {
                         debug!(issue = issue.number, "issue changed since last sync");
@@ -129,10 +131,7 @@ impl<'a> SyncEngine<'a> {
                 }
                 None => {
                     let local_id = Uuid::new_v4();
-                    ops.push(SyncOp::CreateLocal {
-                        issue,
-                        local_id,
-                    });
+                    ops.push(SyncOp::CreateLocal { issue, local_id });
                 }
             }
         }
@@ -237,50 +236,112 @@ mod tests {
 
     #[async_trait::async_trait]
     impl ForgeClient for MockForgeClient {
-        fn kind(&self) -> ForgeKind { ForgeKind::Forgejo }
+        fn kind(&self) -> ForgeKind {
+            ForgeKind::Forgejo
+        }
         fn endpoint(&self) -> &ForgeEndpoint {
             Box::leak(Box::new(ForgeEndpoint {
-                id: "mock".into(), kind: ForgeKind::Forgejo,
-                base_url: "http://mock".into(), token_secret: None,
+                id: "mock".into(),
+                kind: ForgeKind::Forgejo,
+                base_url: "http://mock".into(),
+                token_secret: None,
             }))
         }
-        async fn list_issues(&self, _: &str, _: &str, _: &ListOpts) -> ForgeResult<Vec<ForgeIssue>> {
+        async fn list_issues(
+            &self,
+            _: &str,
+            _: &str,
+            _: &ListOpts,
+        ) -> ForgeResult<Vec<ForgeIssue>> {
             Ok(self.issues.clone())
         }
         async fn get_issue(&self, _: &str, _: &str, number: u64) -> ForgeResult<ForgeIssue> {
-            self.issues.iter().find(|i| i.number == number).cloned()
+            self.issues
+                .iter()
+                .find(|i| i.number == number)
+                .cloned()
                 .ok_or_else(|| ForgeError::NotFound(format!("issue {number}")))
         }
-        async fn create_issue(&self, _: &str, _: &str, issue: &CreateIssue) -> ForgeResult<ForgeIssue> {
+        async fn create_issue(
+            &self,
+            _: &str,
+            _: &str,
+            issue: &CreateIssue,
+        ) -> ForgeResult<ForgeIssue> {
             self.created.lock().unwrap().push(issue.clone());
             Ok(ForgeIssue {
-                number: 99, title: issue.title.clone(), body: issue.body.clone(),
-                state: IssueState::Open, labels: issue.labels.clone(), milestone: None,
-                assignees: Vec::new(), created_at: Utc::now(), updated_at: Utc::now(),
-                closed_at: None, url: "http://mock/issues/99".into(),
+                number: 99,
+                title: issue.title.clone(),
+                body: issue.body.clone(),
+                state: IssueState::Open,
+                labels: issue.labels.clone(),
+                milestone: None,
+                assignees: Vec::new(),
+                created_at: Utc::now(),
+                updated_at: Utc::now(),
+                closed_at: None,
+                url: "http://mock/issues/99".into(),
             })
         }
-        async fn update_issue(&self, _: &str, _: &str, number: u64, update: &UpdateIssue) -> ForgeResult<ForgeIssue> {
-            let mut issue = self.issues.iter().find(|i| i.number == number).cloned()
+        async fn update_issue(
+            &self,
+            _: &str,
+            _: &str,
+            number: u64,
+            update: &UpdateIssue,
+        ) -> ForgeResult<ForgeIssue> {
+            let mut issue = self
+                .issues
+                .iter()
+                .find(|i| i.number == number)
+                .cloned()
                 .ok_or_else(|| ForgeError::NotFound(format!("issue {number}")))?;
-            if let Some(ref t) = update.title { issue.title = t.clone(); }
-            if let Some(ref b) = update.body { issue.body = b.clone(); }
-            if let Some(s) = &update.state { issue.state = *s; }
+            if let Some(ref t) = update.title {
+                issue.title = t.clone();
+            }
+            if let Some(ref b) = update.body {
+                issue.body = b.clone();
+            }
+            if let Some(s) = &update.state {
+                issue.state = *s;
+            }
             Ok(issue)
         }
-        async fn list_labels(&self, _: &str, _: &str) -> ForgeResult<Vec<ForgeLabel>> { Ok(vec![]) }
-        async fn list_milestones(&self, _: &str, _: &str) -> ForgeResult<Vec<ForgeMilestone>> { Ok(vec![]) }
-        async fn list_repos(&self, _: &str) -> ForgeResult<Vec<ForgeRepo>> { Ok(vec![]) }
-        async fn create_repo(&self, _: &str, _: &CreateRepo) -> ForgeResult<ForgeRepo> { unimplemented!() }
-        async fn create_webhook(&self, _: &str, _: &str, _: &CreateWebhook) -> ForgeResult<ForgeWebhook> { unimplemented!() }
+        async fn list_labels(&self, _: &str, _: &str) -> ForgeResult<Vec<ForgeLabel>> {
+            Ok(vec![])
+        }
+        async fn list_milestones(&self, _: &str, _: &str) -> ForgeResult<Vec<ForgeMilestone>> {
+            Ok(vec![])
+        }
+        async fn list_repos(&self, _: &str) -> ForgeResult<Vec<ForgeRepo>> {
+            Ok(vec![])
+        }
+        async fn create_repo(&self, _: &str, _: &CreateRepo) -> ForgeResult<ForgeRepo> {
+            unimplemented!()
+        }
+        async fn create_webhook(
+            &self,
+            _: &str,
+            _: &str,
+            _: &CreateWebhook,
+        ) -> ForgeResult<ForgeWebhook> {
+            unimplemented!()
+        }
     }
 
     fn sample_issue(number: u64, title: &str) -> ForgeIssue {
         ForgeIssue {
-            number, title: title.into(), body: format!("Body for #{number}"),
-            state: IssueState::Open, labels: vec!["bug".into()], milestone: None,
-            assignees: vec![], created_at: Utc::now(), updated_at: Utc::now(),
-            closed_at: None, url: format!("http://mock/issues/{number}"),
+            number,
+            title: title.into(),
+            body: format!("Body for #{number}"),
+            state: IssueState::Open,
+            labels: vec!["bug".into()],
+            milestone: None,
+            assignees: vec![],
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+            closed_at: None,
+            url: format!("http://mock/issues/{number}"),
         }
     }
 
@@ -290,7 +351,8 @@ mod tests {
 
     #[tokio::test]
     async fn pull_creates_ops_for_new_issues() {
-        let client = MockForgeClient::new(vec![sample_issue(1, "First"), sample_issue(2, "Second")]);
+        let client =
+            MockForgeClient::new(vec![sample_issue(1, "First"), sample_issue(2, "Second")]);
         let engine = SyncEngine::new(&client);
 
         let ops = engine.pull_issues(&sample_binding(), &[]).await.unwrap();
@@ -304,9 +366,12 @@ mod tests {
         let engine = SyncEngine::new(&client);
 
         let map = IssueMap {
-            local_id: Uuid::new_v4(), board_id: Uuid::new_v4(),
-            forge_org: "org".into(), forge_repo: "repo".into(),
-            forge_issue_number: 1, last_synced: Utc::now(),
+            local_id: Uuid::new_v4(),
+            board_id: Uuid::new_v4(),
+            forge_org: "org".into(),
+            forge_repo: "repo".into(),
+            forge_issue_number: 1,
+            last_synced: Utc::now(),
             last_hash: Some("old_hash".into()),
             forge_url: Some("http://mock/issues/1".into()),
         };
@@ -325,9 +390,12 @@ mod tests {
         let engine = SyncEngine::new(&client);
 
         let map = IssueMap {
-            local_id: Uuid::new_v4(), board_id: Uuid::new_v4(),
-            forge_org: "org".into(), forge_repo: "repo".into(),
-            forge_issue_number: 1, last_synced: Utc::now(),
+            local_id: Uuid::new_v4(),
+            board_id: Uuid::new_v4(),
+            forge_org: "org".into(),
+            forge_repo: "repo".into(),
+            forge_issue_number: 1,
+            last_synced: Utc::now(),
             last_hash: Some(hash),
             forge_url: Some("http://mock/issues/1".into()),
         };
@@ -349,9 +417,18 @@ mod tests {
             vec!["feature".into()],
         )];
 
-        let ops = engine.push_changes(&sample_binding(), &[], &items).await.unwrap();
+        let ops = engine
+            .push_changes(&sample_binding(), &[], &items)
+            .await
+            .unwrap();
         assert_eq!(ops.len(), 1);
-        assert!(matches!(&ops[0], SyncOp::CreatedRemote { issue_number: 99, .. }));
+        assert!(matches!(
+            &ops[0],
+            SyncOp::CreatedRemote {
+                issue_number: 99,
+                ..
+            }
+        ));
     }
 
     #[test]

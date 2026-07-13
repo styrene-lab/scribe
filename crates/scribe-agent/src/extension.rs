@@ -1,4 +1,4 @@
-use omegon_extension::{Extension, Error as ExtError};
+use omegon_extension::{Error as ExtError, Extension};
 use scribe::runtime::ScribeRuntime;
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
@@ -10,8 +10,7 @@ pub struct ScribeExtension {
 impl ScribeExtension {
     pub fn new() -> Self {
         let data_dir = ScribeRuntime::default_data_dir();
-        let runtime = ScribeRuntime::open(&data_dir)
-            .expect("failed to initialize scribe runtime");
+        let runtime = ScribeRuntime::open(&data_dir).expect("failed to initialize scribe runtime");
 
         Self {
             runtime: Mutex::new(runtime),
@@ -29,7 +28,7 @@ impl ScribeExtension {
             {
                 "name": "scribe_sync_issues",
                 "label": "Sync issues",
-                "description": "Trigger bidirectional issue sync for a repo binding — pulls forge issues as codex tasks, pushes codex tasks as forge issues",
+                "description": "Run read-only issue reconciliation for a repo binding and record observed forge changes",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -40,7 +39,7 @@ impl ScribeExtension {
             {
                 "name": "scribe_create_issue",
                 "label": "Create issue",
-                "description": "Create an issue on the forge and a corresponding codex task",
+                "description": "Create an issue on the configured forge",
                 "parameters": {
                     "type": "object",
                     "required": ["repo", "title"],
@@ -118,28 +117,26 @@ impl Extension for ScribeExtension {
     async fn handle_rpc(&self, method: &str, params: Value) -> omegon_extension::Result<Value> {
         match method {
             // ── v2 handshake ──
-            "initialize" => {
-                Ok(json!({
-                    "protocol_version": 2,
-                    "extension_info": {
-                        "name": self.name(),
-                        "version": self.version(),
-                        "sdk_version": "0.16.0"
-                    },
-                    "capabilities": {
-                        "tools": true,
-                        "widgets": false,
-                        "mind": false,
-                        "vox": false,
-                        "resources": false,
-                        "prompts": false,
-                        "sampling": false,
-                        "elicitation": false,
-                        "streaming": false
-                    },
-                    "tools": Self::tool_definitions()
-                }))
-            }
+            "initialize" => Ok(json!({
+                "protocol_version": 2,
+                "extension_info": {
+                    "name": self.name(),
+                    "version": self.version(),
+                    "sdk_version": "0.16.0"
+                },
+                "capabilities": {
+                    "tools": true,
+                    "widgets": false,
+                    "mind": false,
+                    "vox": false,
+                    "resources": false,
+                    "prompts": false,
+                    "sampling": false,
+                    "elicitation": false,
+                    "streaming": false
+                },
+                "tools": Self::tool_definitions()
+            })),
 
             // ── Tool discovery (v1 + v2) ──
             "get_tools" | "tools/list" => Ok(Self::tool_definitions()),
@@ -176,7 +173,10 @@ impl Extension for ScribeExtension {
             }
 
             "scribe_sync_issues" => {
-                let repo = params.get("repo").and_then(|v| v.as_str()).map(String::from);
+                let repo = params
+                    .get("repo")
+                    .and_then(|v| v.as_str())
+                    .map(String::from);
                 let rt = self.runtime.lock().await;
                 rt.sync_issues(repo.as_deref())
                     .await
@@ -184,15 +184,23 @@ impl Extension for ScribeExtension {
             }
 
             "scribe_create_issue" => {
-                let title = params.get("title").and_then(|v| v.as_str())
+                let title = params
+                    .get("title")
+                    .and_then(|v| v.as_str())
                     .ok_or_else(|| ExtError::invalid_params("title is required"))?;
-                let repo = params.get("repo").and_then(|v| v.as_str())
+                let repo = params
+                    .get("repo")
+                    .and_then(|v| v.as_str())
                     .ok_or_else(|| ExtError::invalid_params("repo is required"))?;
                 let body = params.get("body").and_then(|v| v.as_str()).unwrap_or("");
                 let labels: Vec<String> = params
                     .get("labels")
                     .and_then(|v| v.as_array())
-                    .map(|arr| arr.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_str().map(String::from))
+                            .collect()
+                    })
                     .unwrap_or_default();
 
                 let rt = self.runtime.lock().await;
@@ -207,7 +215,11 @@ impl Extension for ScribeExtension {
                 let labels: Vec<String> = params
                     .get("labels")
                     .and_then(|v| v.as_array())
-                    .map(|arr| arr.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_str().map(String::from))
+                            .collect()
+                    })
                     .unwrap_or_default();
 
                 let rt = self.runtime.lock().await;
@@ -217,9 +229,13 @@ impl Extension for ScribeExtension {
             }
 
             "scribe_log" => {
-                let content = params.get("content").and_then(|v| v.as_str())
+                let content = params
+                    .get("content")
+                    .and_then(|v| v.as_str())
                     .ok_or_else(|| ExtError::invalid_params("content is required"))?;
-                let category = params.get("category").and_then(|v| v.as_str())
+                let category = params
+                    .get("category")
+                    .and_then(|v| v.as_str())
                     .unwrap_or("development");
 
                 let rt = self.runtime.lock().await;
@@ -229,7 +245,10 @@ impl Extension for ScribeExtension {
 
             "scribe_timeline" => {
                 let repo = params.get("repo").and_then(|v| v.as_str());
-                let per_page = params.get("per_page").and_then(|v| v.as_u64()).unwrap_or(20) as usize;
+                let per_page = params
+                    .get("per_page")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(20) as usize;
 
                 let rt = self.runtime.lock().await;
                 rt.timeline(repo, per_page)
