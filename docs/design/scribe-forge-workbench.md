@@ -11,10 +11,7 @@ issue_type = "epic"
 priority = 0
 dependencies = []
 open_questions = [
-  "[assumption] A single-team modular monolith is the correct first production topology, not merely a prototype.",
-  "What measurable dogfood outcome defines the first usable Workbench release?",
-  "Which subsystem is the first vertical slice, and what legacy behavior must remain available during it?",
-  "What is the source-of-truth policy when Scribe, Forgejo, GitHub, and an agent runtime disagree?"
+  "What measured Hub operating envelope should trigger the first scale review?",
 ]
 +++
 
@@ -22,23 +19,62 @@ open_questions = [
 
 # Scribe — Styrene Forge Workbench
 
-Transform Scribe from a forge issue-sync extension into the Styrene Forge team workbench and backing application. Scribe will compose multi-repository and multi-provider work through `styrene-work`, own team-level coordination state, and integrate tightly with Styrene Forge, Hub, Signum, Flynt, Omegon, and Auspex without cloning Jira or replacing Forgejo.
+Transform Scribe from a forge issue-sync extension into the **lab-in-a-box work nucleus for Styrene Forge**. Scribe composes work across the repositories, forges, people, and agents attached to one operator-owned Styrene Hub through `styrene-work`; owns shared coordination state that does not belong in a repository; and integrates tightly with Styrene Forge, Markplane, Signum, Flynt, Omegon, and Auspex without cloning Jira or replacing Forgejo.
+
+The initial product is not an enterprise SaaS and not a general distributed-large-team platform. It serves one lab, one Hub, one administrative trust domain, and a small collaborating team. The contracts preserve authority, workspace scope, revisions, and replaceable storage boundaries so additional Hubs, organizations, workers, and hosted control planes can be added later without a rewrite, but those deployment modes do not shape the first feature set.
 
 ## Target outcomes
 
-- A modular-monolith Scribe service suitable for the initial `styrene-hub` lab nucleus.
-- A browser workbench for distributed teams spanning repositories, forges, specifications, agents, builds, and releases.
+- A modular-monolith Scribe service that is part of the `styrene-hub` lab nucleus.
+- A browser workbench for a small team coordinating several repositories, Forgejo objects, Markplane artifacts, and Omegon activity inside one operator-owned environment.
 - Explicit authority, provenance, native lifecycle, revision, and conflict semantics through `styrene-work`.
-- Clear single-repository affordances for Flynt and Omegon without making either the distributed team backend.
-- An evolution path from SQLite/single-team deployment to PostgreSQL and distributed workers only when scale justifies it.
+- Clear repository-local ownership for Markplane, Flynt, and Omegon without making any of them the shared coordination backend.
+- Zero dependency on a vendor entitlement service for self-hosted operation.
+- Architectural seams—not prematurely implemented enterprise features—for a future outward scale to additional Hubs, organizations, providers, workers, or hosted services.
+
+## Initial operating envelope
+
+The v0.x design optimizes for:
+
+- one Styrene Hub deployment,
+- one workspace and administrative trust domain,
+- roughly 1–20 human operators,
+- tens of repositories rather than thousands,
+- Forgejo as the primary forge,
+- Markplane as repository-local planning authority,
+- SQLite and one application writer,
+- ordinary restart/maintenance windows,
+- local-network or intermittently connected operation,
+- operator-controlled backups and upgrades.
+
+This is a sizing target, not a hard-coded product license limit. The design must avoid global mutable singletons, authority ambiguity, unscoped rows, and irreversible IDs because those create future rewrite pressure. It need not implement tenant billing, regional replication, horizontal workers, enterprise directory provisioning, custom policy languages, compliance packs, or fleet-wide administration.
 
 ## Program constraints
 
 - Preserve useful forge clients, authentication, engagement concepts, SQLite migrations, and extension tooling where sound.
-- Rewrite the issue↔Codex-task-file architecture as an optional compatibility adapter rather than the product core.
+- Make Markplane the repository-local planning authority; Scribe may project and relate its artifacts but must not turn Git into a central multi-user database.
+- Rewrite the issue↔Codex-task-file architecture rather than preserving it as a product mode. A one-way legacy importer is created only if non-empty deployed state is discovered.
 - Do not duplicate Git hosting, pull requests, CI, registry, or repository administration already supplied by Forgejo.
-- Do not introduce enterprise portfolio complexity without demonstrated team demand.
-- Make security, observability, migrations, and failure recovery first-class from the initial deployment.
+- Do not implement enterprise or hosted-SaaS machinery in anticipation: multi-tenant billing, SCIM, SAML matrices, HA workers, regional replication, arbitrary workflow engines, compliance bundles, and portfolio finance are deferred.
+- Preserve future scale through explicit IDs, workspace scope, authority boundaries, event/idempotency contracts, and storage interfaces—not through dormant distributed infrastructure.
+- Make security, audit, observability, migrations, backup, and failure recovery first-class because the lab nucleus is real infrastructure, not a disposable prototype.
+
+## Scale trigger policy
+
+A deferred capability enters design only when measured operation demonstrates its trigger:
+
+| Deferred capability | Evidence required before design/implementation |
+|---|---|
+| PostgreSQL | SQLite write contention, dataset size, backup window, or query latency exceeds the documented operating envelope. |
+| Separate workers/queue | Background jobs materially delay API latency or cannot meet reconciliation objectives in one process. |
+| High availability | Hub availability objectives no longer tolerate planned restart or single-node recovery. |
+| Multi-workspace administration | A second independently administered trust domain is onboarded. |
+| Hosted multi-tenancy | A funded hosted-service decision with explicit isolation, billing, support, and data-residency requirements. |
+| Enterprise identity | A concrete deployment requires SCIM, SAML, external directory lifecycle, or delegated organization administration beyond Signum/OIDC. |
+| Cross-Hub federation | Two autonomous Hubs need shared engagement state while retaining separate authority and intermittent connectivity. |
+| Compliance features | A named regulatory/customer obligation defines evidence, retention, and control requirements. |
+
+The default answer to speculative enterprise scope is **defer and preserve the seam**.
 
 ## Adversarial Review Findings
 
@@ -47,9 +83,31 @@ Transform Scribe from a forge issue-sync extension into the Styrene Forge team w
 - **Finding 3:** The original node assumed preservation would be cheaper than replacement without requiring an evidence-based source audit.
 - **Finding 4:** Multi-tenant readiness, data classification, and failure-domain boundaries must be designed early even though the first deployment is single-team.
 
+## Architectural posture decision
+
+Scribe is a lab-in-a-box nucleus, not an enterprise SaaS foundation disguised as an MVP. The single-Hub modular monolith is the intended production topology for v0.x and may remain the correct long-term topology for small teams.
+
+The architecture separates four authorities:
+
+- **Markplane** owns repository-local planning artifacts and Git-native project context.
+- **Forgejo** owns repositories, issues, pull requests, reviews, checks, releases, and repository administration.
+- **Omegon** owns execution sessions, plans, specifications, and runtime evidence.
+- **Scribe** owns the shared lab workspace, engagements, cross-authority relations, attention projection, integration health, and command/audit evidence.
+
+`styrene-work` describes these objects without transferring ownership. Flynt and Auspex consume bounded projections according to their own product roles.
+
+Future scale is protected by opaque stable IDs, workspace-scoped rows, explicit authority, source revisions, idempotent jobs/commands, versioned APIs, and replaceable storage/runtime adapters. Future scale is not protected by shipping a dormant enterprise control plane.
+
+## Resolved decisions
+
+- The modular monolith is a production target, not disposable scaffolding.
+- One Hub, one workspace, and one administrative trust domain define v0.x.
+- The product optimizes for a small team and tens of repositories.
+- Markplane is the repository-local planning authority.
+- Scribe remains the shared coordination authority and does not become a generic task database.
+- Enterprise capabilities require measured triggers before entering scope.
+- Audit, backup, export, identity, administration, and interoperability remain available in self-hosted operation without remote entitlement checks.
+
 ## Open Questions
 
-- [assumption] A single-team modular monolith is the correct first production topology, not merely a prototype.
-- What measurable dogfood outcome defines the first usable Workbench release?
-- Which subsystem is the first vertical slice, and what legacy behavior must remain available during it?
-- What is the source-of-truth policy when Scribe, Forgejo, GitHub, and an agent runtime disagree?
+- What measured Hub operating envelope should trigger the first scale review?

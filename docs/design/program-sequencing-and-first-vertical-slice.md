@@ -103,11 +103,12 @@ No bulk, cross-authority, assignment, relation, comment, or mirroring mutation s
 - GitHub and GitLab ingestion
 - Pull requests, reviews, checks, releases, and deployments
 - Bidirectional issue synchronization or Git repository mirroring
+- Markplane mutation from Scribe; the first Markplane integration is a read-only repository source
 - Flynt task materialization
 - Omegon execution ingestion or agent-initiated mutation
 - Notifications and external delivery channels
 - Custom workflows, arbitrary fields, configurable ranking formulas, and portfolio planning
-- PostgreSQL, multiple workers, high availability, and hosted multi-tenancy
+- PostgreSQL, multiple workers, high availability, hosted multi-tenancy, billing, SCIM, SAML matrices, regional replication, and compliance bundles
 - Provider comments, attachments, reactions, and code search
 
 ### Milestone gates
@@ -123,7 +124,18 @@ No bulk, cross-authority, assignment, relation, comment, or mirroring mutation s
 | 6 | Hub dogfood | Backup/restore, restart, upgrade, metrics, and degraded-source drill pass on Brutus. |
 | 7 | Guarded mutation | One issue-state command passes conflict, timeout, replay, permission, and reconciliation tests. |
 
-GitHub support begins only after Gate 6; mirroring remains outside the plan until dogfood evidence demonstrates that observation plus native deep links is insufficient.
+GitHub support begins only after Gate 6. Markplane becomes the next source adapter after Hub dogfood because it proves cross-authority composition rather than merely adding another forge. Mirroring remains outside the plan until dogfood evidence demonstrates that observation plus native deep links is insufficient.
+
+### Post-dogfood order
+
+1. Add a read-only Markplane source for the default branch of bound repositories.
+2. Show Markplane tasks/epics and Forgejo issues together without merging authority.
+3. Add explicit Scribe-owned relations between those objects and engagements.
+4. Prove one guarded Forgejo issue-state mutation.
+5. Add GitHub observation only when external upstream coordination becomes an active team need.
+6. Reassess mirroring only after operating evidence shows link-only federation is inadequate.
+
+No item in this order implies hosted SaaS, multi-tenant billing, enterprise identity, or distributed workers.
 
 ## Resolved decisions
 
