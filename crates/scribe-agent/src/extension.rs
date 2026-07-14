@@ -37,21 +37,6 @@ impl ScribeExtension {
                 }
             },
             {
-                "name": "scribe_create_issue",
-                "label": "Create issue",
-                "description": "Create an issue on the configured forge",
-                "parameters": {
-                    "type": "object",
-                    "required": ["repo", "title"],
-                    "properties": {
-                        "repo": { "type": "string", "description": "Repo in org/name format" },
-                        "title": { "type": "string", "description": "Issue title" },
-                        "body": { "type": "string", "description": "Issue body (markdown)" },
-                        "labels": { "type": "array", "items": { "type": "string" }, "description": "Labels to apply" }
-                    }
-                }
-            },
-            {
                 "name": "scribe_list_issues",
                 "label": "List issues",
                 "description": "List issues across repos in the active engagement, with optional filters",
@@ -179,32 +164,6 @@ impl Extension for ScribeExtension {
                     .map(String::from);
                 let rt = self.runtime.lock().await;
                 rt.sync_issues(repo.as_deref())
-                    .await
-                    .map_err(|e| ExtError::internal_error(&format!("{e:#}")))
-            }
-
-            "scribe_create_issue" => {
-                let title = params
-                    .get("title")
-                    .and_then(|v| v.as_str())
-                    .ok_or_else(|| ExtError::invalid_params("title is required"))?;
-                let repo = params
-                    .get("repo")
-                    .and_then(|v| v.as_str())
-                    .ok_or_else(|| ExtError::invalid_params("repo is required"))?;
-                let body = params.get("body").and_then(|v| v.as_str()).unwrap_or("");
-                let labels: Vec<String> = params
-                    .get("labels")
-                    .and_then(|v| v.as_array())
-                    .map(|arr| {
-                        arr.iter()
-                            .filter_map(|v| v.as_str().map(String::from))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-
-                let rt = self.runtime.lock().await;
-                rt.create_issue(repo, title, body, &labels)
                     .await
                     .map_err(|e| ExtError::internal_error(&format!("{e:#}")))
             }

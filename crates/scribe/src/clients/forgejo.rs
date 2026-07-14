@@ -331,6 +331,8 @@ struct FjIssue {
     labels: Vec<FjLabel>,
     milestone: Option<FjMilestone>,
     #[serde(default)]
+    user: Option<FjUser>,
+    #[serde(default)]
     assignees: Option<Vec<FjUser>>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
@@ -340,6 +342,8 @@ struct FjIssue {
 
 impl FjIssue {
     fn into_forge_issue(self, _owner: &str, _repo: &str) -> ForgeIssue {
+        let author_id = self.user.as_ref().map(|user| user.id.to_string());
+        let author = self.user.as_ref().map(|user| user.login.clone());
         ForgeIssue {
             number: self.number,
             title: self.title,
@@ -357,6 +361,10 @@ impl FjIssue {
                 .into_iter()
                 .map(|u| u.login)
                 .collect(),
+            author_id,
+            author,
+            raw_state: Some(self.state.clone()),
+            tombstone: None,
             created_at: self.created_at,
             updated_at: self.updated_at,
             closed_at: self.closed_at,
@@ -383,6 +391,7 @@ struct FjMilestone {
 
 #[derive(Deserialize)]
 struct FjUser {
+    id: u64,
     login: String,
 }
 

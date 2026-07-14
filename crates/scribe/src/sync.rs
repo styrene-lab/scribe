@@ -2,7 +2,7 @@
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use tracing::{debug, info, warn};
+use tracing::{debug, info};
 use uuid::Uuid;
 
 use crate::engagement::RepoBinding;
@@ -66,14 +66,6 @@ pub enum SyncOp {
         issue: ForgeIssue,
         new_hash: String,
     },
-    /// Local record pushed to forge — new issue created.
-    CreatedRemote { local_id: Uuid, issue_number: u64 },
-    /// Local record pushed to forge — existing issue updated.
-    UpdatedRemote {
-        local_id: Uuid,
-        issue_number: u64,
-        new_hash: String,
-    },
 }
 
 // ── Sync engine ─────────────────────────────────────────────────────────────
@@ -132,81 +124,6 @@ impl<'a> SyncEngine<'a> {
                 None => {
                     let local_id = Uuid::new_v4();
                     ops.push(SyncOp::CreateLocal { issue, local_id });
-                }
-            }
-        }
-
-        Ok(ops)
-    }
-
-    /// Push local changes to the forge.
-    /// `items` are (local_id, title, body, state, labels) tuples.
-    pub async fn push_changes(
-        &self,
-        binding: &RepoBinding,
-        existing_maps: &[IssueMap],
-        items: &[(Uuid, String, String, IssueState, Vec<String>)],
-    ) -> ForgeResult<Vec<SyncOp>> {
-        let mut ops = Vec::new();
-
-        for (local_id, title, body, state, labels) in items {
-            match existing_maps.iter().find(|m| m.local_id == *local_id) {
-                Some(map) => {
-                    // Update existing forge issue
-                    let update = crate::forge::UpdateIssue {
-                        title: Some(title.clone()),
-                        body: Some(body.clone()),
-                        state: Some(*state),
-                        labels: Some(labels.clone()),
-                        ..Default::default()
-                    };
-                    match self
-                        .client
-                        .update_issue(
-                            &binding.forge_org,
-                            &binding.forge_repo,
-                            map.forge_issue_number,
-                            &update,
-                        )
-                        .await
-                    {
-                        Ok(issue) => {
-                            let hash = issue_hash(&issue);
-                            ops.push(SyncOp::UpdatedRemote {
-                                local_id: *local_id,
-                                issue_number: issue.number,
-                                new_hash: hash,
-                            });
-                        }
-                        Err(e) => {
-                            warn!(local_id = %local_id, error = %e, "failed to push update");
-                        }
-                    }
-                }
-                None => {
-                    // Create new forge issue
-                    let create = crate::forge::CreateIssue {
-                        title: title.clone(),
-                        body: body.clone(),
-                        labels: labels.clone(),
-                        milestone: None,
-                        assignees: Vec::new(),
-                    };
-                    match self
-                        .client
-                        .create_issue(&binding.forge_org, &binding.forge_repo, &create)
-                        .await
-                    {
-                        Ok(issue) => {
-                            ops.push(SyncOp::CreatedRemote {
-                                local_id: *local_id,
-                                issue_number: issue.number,
-                            });
-                        }
-                        Err(e) => {
-                            warn!(local_id = %local_id, error = %e, "failed to create issue");
-                        }
-                    }
                 }
             }
         }
@@ -277,6 +194,10 @@ mod tests {
                 labels: issue.labels.clone(),
                 milestone: None,
                 assignees: Vec::new(),
+                author_id: None,
+                author: None,
+                raw_state: Some("open".into()),
+                tombstone: None,
                 created_at: Utc::now(),
                 updated_at: Utc::now(),
                 closed_at: None,
@@ -338,6 +259,10 @@ mod tests {
             labels: vec!["bug".into()],
             milestone: None,
             assignees: vec![],
+            author_id: None,
+            author: None,
+            raw_state: Some("open".into()),
+            tombstone: None,
             created_at: Utc::now(),
             updated_at: Utc::now(),
             closed_at: None,
@@ -402,33 +327,6 @@ mod tests {
 
         let ops = engine.pull_issues(&sample_binding(), &[map]).await.unwrap();
         assert_eq!(ops.len(), 0);
-    }
-
-    #[tokio::test]
-    async fn push_creates_remote_issues() {
-        let client = MockForgeClient::new(vec![]);
-        let engine = SyncEngine::new(&client);
-
-        let items = vec![(
-            Uuid::new_v4(),
-            "New feature".into(),
-            "Description".into(),
-            IssueState::Open,
-            vec!["feature".into()],
-        )];
-
-        let ops = engine
-            .push_changes(&sample_binding(), &[], &items)
-            .await
-            .unwrap();
-        assert_eq!(ops.len(), 1);
-        assert!(matches!(
-            &ops[0],
-            SyncOp::CreatedRemote {
-                issue_number: 99,
-                ..
-            }
-        ));
     }
 
     #[test]

@@ -4,6 +4,7 @@ pub mod credential;
 pub mod engagement;
 pub mod forge;
 pub mod mirror;
+pub mod observation;
 pub mod runtime;
 pub mod store;
 pub mod sync;

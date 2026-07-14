@@ -485,6 +485,7 @@ struct GhIssue {
     #[serde(default)]
     labels: Vec<GhLabel>,
     milestone: Option<GhMilestone>,
+    user: Option<GhUser>,
     #[serde(default)]
     assignees: Vec<GhUser>,
     created_at: DateTime<Utc>,
@@ -496,6 +497,8 @@ struct GhIssue {
 
 impl GhIssue {
     fn into_forge_issue(self, _owner: &str, _repo: &str) -> ForgeIssue {
+        let author_id = self.user.as_ref().map(|user| user.id.to_string());
+        let author = self.user.as_ref().map(|user| user.login.clone());
         ForgeIssue {
             number: self.number,
             title: self.title,
@@ -508,6 +511,10 @@ impl GhIssue {
             labels: self.labels.into_iter().map(|l| l.name).collect(),
             milestone: self.milestone.map(|m| m.title),
             assignees: self.assignees.into_iter().map(|u| u.login).collect(),
+            author_id,
+            author,
+            raw_state: Some(self.state.clone()),
+            tombstone: None,
             created_at: self.created_at,
             updated_at: self.updated_at,
             closed_at: self.closed_at,
@@ -533,6 +540,7 @@ struct GhMilestone {
 
 #[derive(Deserialize)]
 struct GhUser {
+    id: u64,
     login: String,
 }
 

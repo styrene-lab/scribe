@@ -2,8 +2,8 @@
 //!
 //! This crate defines the `ForgeClient` trait, typed `ForgeError`, and all
 //! associated data types for interacting with git forges (Forgejo, GitHub,
-//! forge clients, Scribe, Omegon, and other ecosystem crates.
-//! scribe, and other ecosystem crates without heavy transitive deps.
+//! GitLab). Minimal dependencies allow use by Scribe, Omegon, and other
+//! ecosystem crates without heavy transitive dependencies.
 //!
 //! Concrete client implementations (ForgejoForgeClient, GitHubForgeClient)
 //! live in the `scribe` crate, not here.
@@ -103,6 +103,14 @@ pub struct ForgeIssue {
     pub labels: Vec<String>,
     pub milestone: Option<String>,
     pub assignees: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tombstone: Option<ForgeTombstoneReason>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub closed_at: Option<DateTime<Utc>>,
@@ -114,6 +122,15 @@ pub struct ForgeIssue {
 pub enum IssueState {
     Open,
     Closed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ForgeTombstoneReason {
+    Deleted,
+    AccessRevoked,
+    SourceRemoved,
+    Unknown,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

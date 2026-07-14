@@ -1250,6 +1250,7 @@ dependencies = [
  "serde_json",
  "styrene-forge",
  "styrene-secrets",
+ "styrene-work-model",
  "tempfile",
  "thiserror",
  "tokio",
@@ -1430,6 +1431,17 @@ dependencies = [
  "secrecy",
  "thiserror",
  "zeroize",
+]
+
+[[package]]
+name = "styrene-work-model"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "ulid",
 ]
 
 [[package]]
@@ -1693,6 +1705,17 @@ name = "typenum"
 version = "1.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "40ce102ab67701b8526c123c1bab5cbe42d7040ccfd0f64af1a385808d2f43de"
+
+[[package]]
+name = "ulid"
+version = "1.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "470dbf6591da1b39d43c14523b2b469c86879a53e8b758c8e090a470fe7b1fbe"
+dependencies = [
+ "rand",
+ "serde",
+ "web-time",
+]
 
 [[package]]
 name = "unicode-ident"

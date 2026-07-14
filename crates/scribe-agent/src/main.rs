@@ -217,7 +217,7 @@ token_secret = "GITHUB_TOKEN"
 
     println!();
     println!("Done. Your agent can now use scribe tools:");
-    println!("  scribe_list_issues, scribe_create_issue, scribe_sync_issues");
+    println!("  scribe_list_issues, scribe_sync_issues");
 
     Ok(())
 }

@@ -16,7 +16,7 @@ use crate::auth::TokenStore;
 use crate::auth::token_store::TokenSource;
 use crate::clients::forgejo::ForgejoForgeClient;
 use crate::clients::github::GitHubForgeClient;
-use crate::forge::{CreateIssue, ForgeClient, ForgeEndpoint, ForgeKind, IssueState, ListOpts};
+use crate::forge::{ForgeClient, ForgeEndpoint, ForgeKind, IssueState, ListOpts};
 use crate::store::{ScribeConfig, SyncStore};
 use crate::sync::{IssueMap, SyncEngine, SyncOp};
 
@@ -229,56 +229,6 @@ impl ScribeRuntime {
         }))
     }
 
-    /// Create an issue on the forge.
-    pub async fn create_issue(
-        &self,
-        repo_name: &str,
-        title: &str,
-        body: &str,
-        labels: &[String],
-    ) -> Result<Value> {
-        let engagement = self
-            .config
-            .active_engagement()
-            .context("no active engagement")?;
-
-        let binding = engagement
-            .repos
-            .iter()
-            .find(|r| r.full_name() == repo_name)
-            .with_context(|| format!("repo {repo_name} not in active engagement"))?;
-
-        let client = self.build_client(&engagement.forge)?;
-
-        let issue = client
-            .create_issue(
-                &binding.forge_org,
-                &binding.forge_repo,
-                &CreateIssue {
-                    title: title.to_string(),
-                    body: body.to_string(),
-                    labels: labels.to_vec(),
-                    milestone: None,
-                    assignees: Vec::new(),
-                },
-            )
-            .await?;
-
-        info!(
-            repo = repo_name,
-            number = issue.number,
-            "created issue on forge"
-        );
-
-        Ok(json!({
-            "created": true,
-            "repo": repo_name,
-            "number": issue.number,
-            "title": issue.title,
-            "url": issue.url,
-        }))
-    }
-
     /// Trigger read-only issue reconciliation for a repo (or all repos).
     ///
     /// Detects new or changed forge issues and records the observed mapping
@@ -349,7 +299,6 @@ impl ScribeRuntime {
                                     let _ = self.store.upsert_map(&map);
                                 }
                             }
-                            _ => {}
                         }
                     }
                     pull_count
