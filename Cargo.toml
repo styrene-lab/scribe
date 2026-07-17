@@ -41,6 +41,7 @@ url = "2"
 
 # Database
 rusqlite = { version = "0.32", features = ["bundled"] }
+tokio-postgres = "0.7"
 
 # Filesystem
 dirs = "6"

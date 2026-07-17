@@ -24,6 +24,7 @@ toml.workspace = true
 async-trait = "0.1"
 url = "2"
 rusqlite.workspace = true
+tokio-postgres.workspace = true
 dirs.workspace = true
 zeroize.workspace = true
 styrene-secrets.workspace = true

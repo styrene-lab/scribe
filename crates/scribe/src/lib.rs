@@ -5,6 +5,7 @@ pub mod engagement;
 pub mod forge;
 pub mod mirror;
 pub mod observation;
+pub mod persistence;
 pub mod runtime;
 pub mod store;
 pub mod sync;
