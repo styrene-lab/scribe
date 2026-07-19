@@ -53,13 +53,7 @@ where
         )
         .await?
         .ok_or(ProjectionQueryError::NotFound)?;
-    let item = decode_row(&row)?;
-    if item.id.to_string() != work_item_id.to_string() {
-        return Err(ProjectionQueryError::Invalid(
-            "stored work item identifier does not match its row key".into(),
-        ));
-    }
-    Ok(item)
+    decode_row(&row)
 }
 
 pub async fn list_work_items<C>(
@@ -116,14 +110,7 @@ where
 
     let mut items = Vec::with_capacity(rows.len());
     for row in &rows {
-        let row_id: Uuid = row.get("id");
-        let item = decode_row(row)?;
-        if item.id.to_string() != row_id.to_string() {
-            return Err(ProjectionQueryError::Invalid(
-                "stored work item identifier does not match its row key".into(),
-            ));
-        }
-        items.push(item);
+        items.push(decode_row(row)?);
     }
     let next_cursor = if has_more {
         rows.last().map(|row| ProjectionCursor {
