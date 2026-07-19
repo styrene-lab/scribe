@@ -88,7 +88,10 @@ async fn ensure_migration_table(client: &Client) -> Result<()> {
     Ok(())
 }
 
-pub async fn current_version(client: &Client) -> Result<i64> {
+pub async fn current_version<C>(client: &C) -> Result<i64>
+where
+    C: tokio_postgres::GenericClient + Sync,
+{
     let row = client
         .query_one(
             "SELECT COALESCE(MAX(version), 0)::BIGINT FROM scribe_schema_migrations",

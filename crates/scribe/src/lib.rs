@@ -8,6 +8,7 @@ pub mod mirror;
 pub mod observation;
 pub mod observation_store;
 pub mod persistence;
+pub mod postgres_read;
 pub mod projection_query;
 pub mod read_contract;
 pub mod read_service;

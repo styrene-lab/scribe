@@ -75,7 +75,7 @@ where
     let mut sql = String::from(
         "SELECT id, projection, updated_at FROM current_work_items WHERE workspace_id = $1",
     );
-    let mut owned: Vec<Box<dyn ToSql + Sync>> = vec![Box::new(workspace_id)];
+    let mut owned: Vec<Box<dyn ToSql + Sync + Send>> = vec![Box::new(workspace_id)];
 
     if let Some(repository_binding_id) = filter.repository_binding_id {
         owned.push(Box::new(repository_binding_id));
@@ -101,7 +101,10 @@ where
         " ORDER BY updated_at DESC, id DESC LIMIT ${}",
         owned.len()
     ));
-    let params: Vec<&(dyn ToSql + Sync)> = owned.iter().map(Box::as_ref).collect();
+    let params: Vec<&(dyn ToSql + Sync)> = owned
+        .iter()
+        .map(|value| value.as_ref() as &(dyn ToSql + Sync))
+        .collect();
     let mut rows = client.query(&sql, &params).await?;
     let has_more = rows.len() as i64 > limit;
     if has_more {
