@@ -141,41 +141,56 @@ fn print_help() {
 async fn run_server(args: &[String]) -> anyhow::Result<()> {
     use std::sync::Arc;
 
-    let mut listen = "127.0.0.1:3000".to_owned();
-    let mut database_url = std::env::var("SCRIBE_DATABASE_URL").ok();
-    let mut index = 0;
-    while index < args.len() {
-        match args[index].as_str() {
-            "--listen" => {
-                index += 1;
-                listen = args
-                    .get(index)
-                    .cloned()
-                    .ok_or_else(|| anyhow::anyhow!("--listen requires an address"))?;
-            }
-            "--database-url" => {
-                index += 1;
-                database_url = Some(
-                    args.get(index)
-                        .cloned()
-                        .ok_or_else(|| anyhow::anyhow!("--database-url requires a URL"))?,
-                );
-            }
-            unknown => anyhow::bail!("unknown serve argument: {unknown}"),
-        }
-        index += 1;
-    }
-
-    let database_url = database_url
-        .ok_or_else(|| anyhow::anyhow!("set SCRIBE_DATABASE_URL or pass --database-url"))?;
-    let runtime = scribe::postgres_read::PostgresReadRuntime::connect(&database_url).await?;
+    let config = ServeConfig::parse(args, std::env::var("SCRIBE_DATABASE_URL").ok())?;
+    let runtime = scribe::postgres_read::PostgresReadRuntime::connect(&config.database_url).await?;
     runtime.verify_ready().await?;
     let service = Arc::new(scribe::read_service::ReadService::new(runtime.reader()));
     let app = scribe::http_api::router(service);
-    let listener = tokio::net::TcpListener::bind(&listen).await?;
-    tracing::info!(address = %listen, "scribe HTTP service ready");
+    let listener = tokio::net::TcpListener::bind(&config.listen).await?;
+    tracing::info!(address = %config.listen, "scribe HTTP service ready");
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct ServeConfig {
+    listen: String,
+    database_url: String,
+}
+
+impl ServeConfig {
+    fn parse(args: &[String], database_url_env: Option<String>) -> anyhow::Result<Self> {
+        let mut listen = "127.0.0.1:3000".to_owned();
+        let mut database_url = database_url_env;
+        let mut index = 0;
+        while index < args.len() {
+            match args[index].as_str() {
+                "--listen" => {
+                    index += 1;
+                    listen = args
+                        .get(index)
+                        .cloned()
+                        .ok_or_else(|| anyhow::anyhow!("--listen requires an address"))?;
+                }
+                "--database-url" => {
+                    index += 1;
+                    database_url = Some(
+                        args.get(index)
+                            .cloned()
+                            .ok_or_else(|| anyhow::anyhow!("--database-url requires a URL"))?,
+                    );
+                }
+                unknown => anyhow::bail!("unknown serve argument: {unknown}"),
+            }
+            index += 1;
+        }
+        let database_url = database_url
+            .ok_or_else(|| anyhow::anyhow!("set SCRIBE_DATABASE_URL or pass --database-url"))?;
+        Ok(Self {
+            listen,
+            database_url,
+        })
+    }
 }
 
 async fn run_setup() -> anyhow::Result<()> {
@@ -312,4 +327,49 @@ async fn run_auth(forge: &str) -> anyhow::Result<()> {
     );
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(values: &[&str]) -> Vec<String> {
+        values.iter().map(|value| (*value).to_owned()).collect()
+    }
+
+    #[test]
+    fn serve_config_requires_database_url() {
+        let error = ServeConfig::parse(&[], None).unwrap_err();
+        assert!(error.to_string().contains("SCRIBE_DATABASE_URL"));
+    }
+
+    #[test]
+    fn serve_config_accepts_environment_default() {
+        let config = ServeConfig::parse(&[], Some("postgresql://db/scribe".into())).unwrap();
+        assert_eq!(config.listen, "127.0.0.1:3000");
+        assert_eq!(config.database_url, "postgresql://db/scribe");
+    }
+
+    #[test]
+    fn serve_config_flags_override_defaults() {
+        let config = ServeConfig::parse(
+            &args(&[
+                "--listen",
+                "0.0.0.0:8080",
+                "--database-url",
+                "postgresql://override/scribe",
+            ]),
+            Some("postgresql://environment/scribe".into()),
+        )
+        .unwrap();
+        assert_eq!(config.listen, "0.0.0.0:8080");
+        assert_eq!(config.database_url, "postgresql://override/scribe");
+    }
+
+    #[test]
+    fn serve_config_rejects_missing_values_and_unknown_arguments() {
+        assert!(ServeConfig::parse(&args(&["--listen"]), Some("db".into())).is_err());
+        assert!(ServeConfig::parse(&args(&["--database-url"]), None).is_err());
+        assert!(ServeConfig::parse(&args(&["--unknown"]), Some("db".into())).is_err());
+    }
 }
