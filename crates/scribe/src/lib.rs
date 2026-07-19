@@ -9,6 +9,7 @@ pub mod observation_store;
 pub mod persistence;
 pub mod projection_query;
 pub mod read_contract;
+pub mod read_service;
 pub mod runtime;
 pub mod store;
 pub mod sync;
