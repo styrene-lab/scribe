@@ -8,6 +8,13 @@ async fn main() {
     let args: Vec<String> = std::env::args().collect();
 
     match args.get(1).map(|s| s.as_str()) {
+        Some("serve") => {
+            if let Err(error) = run_server(&args[2..]).await {
+                eprintln!("scribe server error: {error:#}");
+                std::process::exit(1);
+            }
+        }
+
         Some("setup") => {
             if let Err(e) = run_setup().await {
                 eprintln!("scribe setup error: {e:#}");
@@ -103,6 +110,8 @@ fn print_help() {
     println!("  scribe-agent                     Run as omegon extension (default, v2 protocol)");
     println!("  scribe-agent --rpc               Run as omegon extension (explicit)");
     println!("  scribe-agent --mcp               Run as MCP server (Claude Code, Cursor, etc.)");
+    println!("  scribe-agent serve [--listen ADDR] [--database-url URL]");
+    println!("                                   Run the canonical HTTP read service");
     println!("  scribe-agent setup               Interactive first-time setup");
     println!("  scribe-agent auth <forge>        Authenticate with a forge (github, forgejo)");
     println!("  scribe-agent token-status        Show stored authentication tokens");
@@ -127,6 +136,46 @@ fn print_help() {
     println!("  1. omegon extension install https://github.com/styrene-lab/scribe");
     println!("  2. scribe-agent setup");
     println!("  3. Ask your agent to list issues or sync");
+}
+
+async fn run_server(args: &[String]) -> anyhow::Result<()> {
+    use std::sync::Arc;
+
+    let mut listen = "127.0.0.1:3000".to_owned();
+    let mut database_url = std::env::var("SCRIBE_DATABASE_URL").ok();
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--listen" => {
+                index += 1;
+                listen = args
+                    .get(index)
+                    .cloned()
+                    .ok_or_else(|| anyhow::anyhow!("--listen requires an address"))?;
+            }
+            "--database-url" => {
+                index += 1;
+                database_url = Some(
+                    args.get(index)
+                        .cloned()
+                        .ok_or_else(|| anyhow::anyhow!("--database-url requires a URL"))?,
+                );
+            }
+            unknown => anyhow::bail!("unknown serve argument: {unknown}"),
+        }
+        index += 1;
+    }
+
+    let database_url = database_url
+        .ok_or_else(|| anyhow::anyhow!("set SCRIBE_DATABASE_URL or pass --database-url"))?;
+    let runtime = scribe::postgres_read::PostgresReadRuntime::connect(&database_url).await?;
+    runtime.verify_ready().await?;
+    let service = Arc::new(scribe::read_service::ReadService::new(runtime.reader()));
+    let app = scribe::http_api::router(service);
+    let listener = tokio::net::TcpListener::bind(&listen).await?;
+    tracing::info!(address = %listen, "scribe HTTP service ready");
+    axum::serve(listener, app).await?;
+    Ok(())
 }
 
 async fn run_setup() -> anyhow::Result<()> {
