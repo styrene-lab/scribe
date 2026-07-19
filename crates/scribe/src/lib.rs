@@ -7,6 +7,7 @@ pub mod mirror;
 pub mod observation;
 pub mod observation_store;
 pub mod persistence;
+pub mod projection_query;
 pub mod runtime;
 pub mod store;
 pub mod sync;
