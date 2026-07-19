@@ -20,5 +20,6 @@ uuid.workspace = true
 chrono.workspace = true
 tracing.workspace = true
 omegon-extension = "0.25"
+axum.workspace = true
 async-trait = "0.1"
 styrene-secrets.workspace = true
