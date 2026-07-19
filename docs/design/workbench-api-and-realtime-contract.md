@@ -57,7 +57,7 @@ Scribe is the network-reachable coordination authority. Integrations initiate ou
 
 ### MCP protocol and transport baseline
 
-- Gate 4 pins the Model Context Protocol revision to `2025-06-18` and uses the official `rmcp` crate at exact version `1.2.0`, matching Omegon core's current lockfile. Scribe enables `server`, `macros`, and the Streamable HTTP server transport only; it does not import Omegon's client-side child-process runtime.
+- Gate 4 pins the Model Context Protocol revision to `2025-06-18` and uses the official `rmcp` crate at exact version `1.7.0`, matching Omegon core's current lockfile. Scribe enables `server`, `macros`, and the Streamable HTTP server transport only; it does not import Omegon's client-side child-process runtime.
 - Gate 4 starts with remote Streamable HTTP on the same Scribe origin. It reuses Gateway TLS and Scribe's delegated-grant authentication while keeping MCP routing and rate limits distinct from browser/API paths.
 - Scribe uses Axum `0.8.x`, matching Omegon's embedded web control plane, and mounts both `/api/v1` and `/mcp` on one router. HTTP handlers and MCP tools remain thin adapters over a Scribe-owned shared read-use-case/DTO layer.
 - Omegon Extension SDK's `mcp_shim` is compatibility evidence for protocol `2025-06-18`, method translation, and generic-client interoperability, but it is not Scribe's server runtime: the shim is stdio-only and extension-process-oriented.
@@ -129,7 +129,7 @@ Provider titles, bodies, annotations, and agent-authored text are untrusted data
 - Coordination is reach-back: integrations call Scribe; Scribe does not become a filesystem-sidecar for local products.
 - HTTP `/api/v1` is the canonical machine contract; MCP is a first-class agent adapter over shared use cases, not a second backend.
 - Gate 4 begins with remote Streamable HTTP on the Scribe origin; any later stdio support is a stateless proxy, not another server implementation.
-- MCP protocol revision `2025-06-18`, official `rmcp` `=1.2.0`, and Axum `0.8.x` are pinned from the current Omegon ecosystem compatibility evidence.
+- MCP protocol revision `2025-06-18`, official `rmcp` `=1.7.0`, and Axum `0.8.x` are pinned from the current Omegon ecosystem compatibility evidence.
 - Browser, automation, and MCP clients use distinct authentication envelopes.
 - SSE is the initial advisory realtime transport; each workspace retains at most 10,000 envelopes or 24 hours, and gaps, expiry, authorization changes, or slow-consumer overflow require an authorized HTTP snapshot rebase.
 - Agent context is bounded, typed, provenance-marked, and body-minimized by default.
@@ -138,4 +138,4 @@ Provider titles, bodies, annotations, and agent-authored text are untrusted data
 
 ## Open Questions
 
-None for the v0.x API/MCP/realtime contract. Gate 4 pins MCP `2025-06-18`, `rmcp =1.2.0`, and Axum `0.8.x` from the current Omegon ecosystem.
+None for the v0.x API/MCP/realtime contract. Gate 4 pins MCP `2025-06-18`, `rmcp =1.7.0`, and Axum `0.8.x` from the current Omegon ecosystem.

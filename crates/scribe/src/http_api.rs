@@ -1,0 +1,336 @@
+//! Axum adapters for the canonical `/api/v1` read contract.
+
+use std::sync::Arc;
+
+use axum::{
+    Json, Router,
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::get,
+};
+use serde::{Deserialize, Serialize};
+use styrene_work_model::WorkspaceId;
+use uuid::Uuid;
+
+use crate::projection_query::ProjectionCursor;
+use crate::read_contract::{ReadClient, ReadScope, WorkDetailResponseDto, WorkListDto};
+use crate::read_service::{ListWorkRequest, ReadService, ReadUseCaseError, WorkProjectionReader};
+
+const SUBJECT_HEADER: &str = "x-scribe-subject";
+const CAPABILITIES_HEADER: &str = "x-scribe-capabilities";
+
+pub struct HttpApiState<R> {
+    service: Arc<ReadService<R>>,
+}
+
+impl<R> Clone for HttpApiState<R> {
+    fn clone(&self) -> Self {
+        Self {
+            service: Arc::clone(&self.service),
+        }
+    }
+}
+
+impl<R> HttpApiState<R> {
+    pub fn new(service: Arc<ReadService<R>>) -> Self {
+        Self { service }
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ListWorkQuery {
+    pub repository_binding_id: Option<Uuid>,
+    pub lifecycle_category: Option<String>,
+    pub cursor_updated_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub cursor_id: Option<Uuid>,
+    pub limit: Option<i64>,
+    #[serde(default)]
+    pub include_body: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct DetailQuery {
+    #[serde(default)]
+    pub include_body: bool,
+}
+
+#[derive(Debug, Serialize)]
+struct ApiErrorBody {
+    error: ApiErrorDetail,
+}
+
+#[derive(Debug, Serialize)]
+struct ApiErrorDetail {
+    code: &'static str,
+    message: String,
+}
+
+pub fn router<R>(service: Arc<ReadService<R>>) -> Router
+where
+    R: WorkProjectionReader + 'static,
+{
+    Router::new()
+        .route(
+            "/api/v1/workspaces/{workspace_id}/work-items",
+            get(list_work_items::<R>),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/work-items/{work_item_id}",
+            get(get_work_item::<R>),
+        )
+        .with_state(HttpApiState::new(service))
+}
+
+async fn list_work_items<R>(
+    State(state): State<HttpApiState<R>>,
+    Path(workspace_id): Path<String>,
+    headers: HeaderMap,
+    Query(query): Query<ListWorkQuery>,
+) -> Result<Json<WorkListDto>, ApiError>
+where
+    R: WorkProjectionReader,
+{
+    let scope = read_scope(workspace_id, &headers, query.include_body)?;
+    let cursor = match (query.cursor_updated_at, query.cursor_id) {
+        (Some(updated_at), Some(id)) => Some(ProjectionCursor { updated_at, id }),
+        (None, None) => None,
+        _ => {
+            return Err(ApiError::bad_request(
+                "cursor_updated_at and cursor_id must be supplied together",
+            ));
+        }
+    };
+    let page = state
+        .service
+        .list_work(
+            &scope,
+            ReadClient::Http,
+            ListWorkRequest {
+                repository_binding_id: query.repository_binding_id,
+                lifecycle_category: query.lifecycle_category,
+                cursor,
+                limit: query.limit,
+            },
+        )
+        .await?;
+    Ok(Json(page))
+}
+
+async fn get_work_item<R>(
+    State(state): State<HttpApiState<R>>,
+    Path((workspace_id, work_item_id)): Path<(String, String)>,
+    headers: HeaderMap,
+    Query(query): Query<DetailQuery>,
+) -> Result<Json<WorkDetailResponseDto>, ApiError>
+where
+    R: WorkProjectionReader,
+{
+    let scope = read_scope(workspace_id, &headers, query.include_body)?;
+    Ok(Json(state.service.get_work(&scope, &work_item_id).await?))
+}
+
+fn read_scope(
+    workspace_id: String,
+    headers: &HeaderMap,
+    include_body: bool,
+) -> Result<ReadScope, ApiError> {
+    headers
+        .get(SUBJECT_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| ApiError::unauthorized("missing authenticated subject"))?;
+    let may_read_body = headers
+        .get(CAPABILITIES_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .split(',')
+        .any(|capability| capability.trim() == "work:body:read");
+    if include_body && !may_read_body {
+        return Err(ApiError::forbidden(
+            "work:body:read capability is required to include bodies",
+        ));
+    }
+    let workspace_id = WorkspaceId::new(workspace_id)
+        .map_err(|error| ApiError::bad_request(format!("invalid workspace id: {error}")))?;
+    Ok(ReadScope {
+        workspace_id,
+        repository_binding_ids: None,
+        include_body,
+    })
+}
+
+#[derive(Debug)]
+pub struct ApiError {
+    status: StatusCode,
+    code: &'static str,
+    message: String,
+}
+
+impl ApiError {
+    fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            code,
+            message: message.into(),
+        }
+    }
+    fn unauthorized(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::UNAUTHORIZED, "unauthorized", message)
+    }
+    fn forbidden(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::FORBIDDEN, "forbidden", message)
+    }
+    fn bad_request(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, "invalid_request", message)
+    }
+}
+
+impl From<ReadUseCaseError> for ApiError {
+    fn from(error: ReadUseCaseError) -> Self {
+        match error {
+            ReadUseCaseError::RepositoryForbidden => {
+                Self::forbidden("repository is outside the delegated read scope")
+            }
+            ReadUseCaseError::Contract(error) => Self::bad_request(error.to_string()),
+            ReadUseCaseError::Store(_) => Self::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal_error",
+                "read service failed",
+            ),
+        }
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (
+            self.status,
+            Json(ApiErrorBody {
+                error: ApiErrorDetail {
+                    code: self.code,
+                    message: self.message,
+                },
+            }),
+        )
+            .into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use async_trait::async_trait;
+    use axum::body::{Body, to_bytes};
+    use axum::http::Request;
+    use tower::ServiceExt;
+
+    use crate::forge::{ForgeIssue, IssueState};
+    use crate::observation::{ForgeObservationBinding, normalize_forge_issue};
+    use crate::projection_query::{ProjectionFilter, ProjectionPage};
+    use styrene_work_model::{InstallationId, SourceId, WorkItem};
+
+    #[derive(Clone)]
+    struct MemoryReader {
+        item: WorkItem,
+    }
+
+    #[async_trait]
+    impl WorkProjectionReader for MemoryReader {
+        async fn list(
+            &self,
+            _workspace_id: &WorkspaceId,
+            _filter: &ProjectionFilter,
+            _cursor: Option<&ProjectionCursor>,
+            _limit: i64,
+        ) -> Result<ProjectionPage, String> {
+            Ok(ProjectionPage {
+                items: vec![self.item.clone()],
+                next_cursor: None,
+            })
+        }
+
+        async fn get(
+            &self,
+            _workspace_id: &WorkspaceId,
+            _work_item_id: &str,
+        ) -> Result<WorkItem, String> {
+            Ok(self.item.clone())
+        }
+    }
+
+    fn fixture() -> Arc<ReadService<MemoryReader>> {
+        let item = normalize_forge_issue(
+            &ForgeObservationBinding {
+                workspace_id: WorkspaceId::new("styrene-lab").unwrap(),
+                installation_id: InstallationId::new("forgejo-hub").unwrap(),
+                source_id: SourceId::new("forgejo-scribe").unwrap(),
+                forge_kind: "forgejo".into(),
+                repository: "styrene-lab/scribe".into(),
+            },
+            &ForgeIssue {
+                number: 42,
+                title: "Untrusted <title>".into(),
+                body: "sensitive body".into(),
+                state: IssueState::Open,
+                labels: vec![],
+                milestone: None,
+                assignees: vec![],
+                author_id: None,
+                author: None,
+                raw_state: Some("open".into()),
+                tombstone: None,
+                created_at: "2026-07-13T12:00:00Z".parse().unwrap(),
+                updated_at: "2026-07-13T13:00:00Z".parse().unwrap(),
+                closed_at: None,
+                url: "https://forge.example/issues/42".into(),
+            },
+        )
+        .unwrap()
+        .item;
+        Arc::new(ReadService::new(MemoryReader { item }))
+    }
+
+    #[tokio::test]
+    async fn list_requires_an_authenticated_subject() {
+        let response = router(fixture())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/workspaces/styrene-lab/work-items")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn list_uses_shared_contract_and_omits_body() {
+        let response = router(fixture())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/workspaces/styrene-lab/work-items")
+                    .header(SUBJECT_HEADER, "signum:operator")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), 64 * 1024).await.unwrap();
+        let page: WorkListDto = serde_json::from_slice(&body).unwrap();
+        assert_eq!(page.items[0].title, "Untrusted <title>");
+    }
+
+    #[tokio::test]
+    async fn detail_requires_body_capability_when_requested() {
+        let response = router(fixture()).oneshot(
+            Request::builder()
+                .uri("/api/v1/workspaces/styrene-lab/work-items/forgejo:issue-42?include_body=true")
+                .header(SUBJECT_HEADER, "signum:operator")
+                .body(Body::empty()).unwrap(),
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    }
+}

@@ -210,8 +210,7 @@ impl TokenStore {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                let _ =
-                    std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
+                let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
             }
         }
 
@@ -302,7 +301,13 @@ mod tests {
 
         // Store an OAuth token with metadata
         store
-            .store_oauth_token("github.com", "oauth_token", Some("refresh"), Some(3600), Some("repo"))
+            .store_oauth_token(
+                "github.com",
+                "oauth_token",
+                Some("refresh"),
+                Some(3600),
+                Some("repo"),
+            )
             .unwrap();
 
         // Try to overwrite with a plain token

@@ -3,6 +3,7 @@ pub mod clients;
 pub mod credential;
 pub mod engagement;
 pub mod forge;
+pub mod http_api;
 pub mod mirror;
 pub mod observation;
 pub mod observation_store;

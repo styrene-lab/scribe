@@ -51,8 +51,7 @@ impl ScribeConfig {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let content = toml::to_string_pretty(self)
-            .context("failed to serialize config")?;
+        let content = toml::to_string_pretty(self).context("failed to serialize config")?;
         std::fs::write(path, content)
             .with_context(|| format!("failed to write {}", path.display()))?;
         Ok(())
@@ -95,7 +94,9 @@ impl SyncStore {
             .with_context(|| format!("failed to open sync db at {}", path.display()))?;
 
         // Schema versioning
-        conn.execute_batch("CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")?;
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+        )?;
         let current_version: u32 = conn
             .query_row(
                 "SELECT value FROM schema_meta WHERE key = 'version'",
@@ -144,9 +145,7 @@ impl SyncStore {
         // V2: add forge_url provenance column to issue_task_map
         if current_version < 2 {
             // SQLite ALTER TABLE ADD COLUMN is safe for existing rows (defaults to NULL)
-            let _ = conn.execute_batch(
-                "ALTER TABLE issue_task_map ADD COLUMN forge_url TEXT;",
-            );
+            let _ = conn.execute_batch("ALTER TABLE issue_task_map ADD COLUMN forge_url TEXT;");
         }
 
         // Update version marker
@@ -257,7 +256,6 @@ impl SyncStore {
     }
 }
 
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorkLogEntry {
     pub id: String,
@@ -353,7 +351,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = SyncStore::open(&dir.path().join("sync.db")).unwrap();
 
-        store.add_work_log("Implemented forge sync", "development").unwrap();
+        store
+            .add_work_log("Implemented forge sync", "development")
+            .unwrap();
         store.add_work_log("Reviewed PR #42", "review").unwrap();
 
         let logs = store.recent_work_logs(10).unwrap();
@@ -370,7 +370,9 @@ mod tests {
         let store = SyncStore::open(&dir.path().join("sync.db")).unwrap();
 
         for i in 0..5 {
-            store.add_work_log(&format!("Entry {i}"), "development").unwrap();
+            store
+                .add_work_log(&format!("Entry {i}"), "development")
+                .unwrap();
         }
 
         let logs = store.recent_work_logs(3).unwrap();

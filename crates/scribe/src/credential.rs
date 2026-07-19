@@ -52,10 +52,7 @@ fn is_allowed_host(host: &str) -> bool {
     }
 
     // RFC 1918 private networks
-    if domain.starts_with("10.")
-        || domain.starts_with("192.168.")
-        || is_rfc1918_172(domain)
-    {
+    if domain.starts_with("10.") || domain.starts_with("192.168.") || is_rfc1918_172(domain) {
         return true;
     }
 
@@ -109,10 +106,7 @@ pub fn write_credential_output(
 /// Handle a git credential helper invocation.
 ///
 /// `operation` is one of "get", "store", "erase".
-pub async fn handle_credential(
-    operation: &str,
-    token_store: &TokenStore,
-) -> Result<()> {
+pub async fn handle_credential(operation: &str, token_store: &TokenStore) -> Result<()> {
     match operation {
         "get" => {
             let stdin = io::stdin();

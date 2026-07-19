@@ -145,7 +145,9 @@ impl GitHubForgeClient {
         }
         req = req.query(&[("per_page", per_page.as_str())]);
 
-        let resp = self.check_response(req.send().await.map_err(crate::forge::reqwest_err)?).await?;
+        let resp = self
+            .check_response(req.send().await.map_err(crate::forge::reqwest_err)?)
+            .await?;
         let next_url = Self::next_page_url(resp.headers(), expected_host);
         let items: Vec<T> = resp.json().await.map_err(crate::forge::reqwest_err)?;
         all_items.extend(items);
@@ -163,7 +165,9 @@ impl GitHubForgeClient {
                 break;
             }
 
-            let mut req = self.http.get(&url)
+            let mut req = self
+                .http
+                .get(&url)
                 .header(ACCEPT, "application/vnd.github+json")
                 .header("X-GitHub-Api-Version", GITHUB_API_VERSION);
 
@@ -171,7 +175,9 @@ impl GitHubForgeClient {
                 req = req.header(AUTHORIZATION, format!("Bearer {token}"));
             }
 
-            let resp = self.check_response(req.send().await.map_err(crate::forge::reqwest_err)?).await?;
+            let resp = self
+                .check_response(req.send().await.map_err(crate::forge::reqwest_err)?)
+                .await?;
             next = Self::next_page_url(resp.headers(), expected_host);
             let items: Vec<T> = resp.json().await.map_err(crate::forge::reqwest_err)?;
             if items.is_empty() {
@@ -218,8 +224,10 @@ impl ForgeClient for GitHubForgeClient {
 
         // If per_page is set, do a single page request. Otherwise paginate all.
         if opts.per_page.is_some() || opts.page.is_some() {
-            let mut req =
-                self.request(reqwest::Method::GET, &format!("/repos/{owner}/{repo}/issues"));
+            let mut req = self.request(
+                reqwest::Method::GET,
+                &format!("/repos/{owner}/{repo}/issues"),
+            );
             for (k, v) in &query {
                 req = req.query(&[(*k, *v)]);
             }
@@ -233,7 +241,9 @@ impl ForgeClient for GitHubForgeClient {
                 req = req.query(&[("labels", opts.labels.join(","))]);
             }
 
-            let resp = self.check_response(req.send().await.map_err(crate::forge::reqwest_err)?).await?;
+            let resp = self
+                .check_response(req.send().await.map_err(crate::forge::reqwest_err)?)
+                .await?;
             let issues: Vec<GhIssue> = resp.json().await.map_err(crate::forge::reqwest_err)?;
 
             return Ok(issues
@@ -245,10 +255,7 @@ impl ForgeClient for GitHubForgeClient {
 
         // Full pagination
         let issues: Vec<GhIssue> = self
-            .get_all_pages(
-                &format!("/repos/{owner}/{repo}/issues"),
-                &query,
-            )
+            .get_all_pages(&format!("/repos/{owner}/{repo}/issues"), &query)
             .await?;
 
         Ok(issues
@@ -266,7 +273,8 @@ impl ForgeClient for GitHubForgeClient {
                     &format!("/repos/{owner}/{repo}/issues/{number}"),
                 )
                 .send()
-                .await.map_err(crate::forge::reqwest_err)?,
+                .await
+                .map_err(crate::forge::reqwest_err)?,
             )
             .await?;
 
@@ -295,7 +303,8 @@ impl ForgeClient for GitHubForgeClient {
                 )
                 .json(&body)
                 .send()
-                .await.map_err(crate::forge::reqwest_err)?,
+                .await
+                .map_err(crate::forge::reqwest_err)?,
             )
             .await?;
 
@@ -349,7 +358,8 @@ impl ForgeClient for GitHubForgeClient {
                 )
                 .json(&body)
                 .send()
-                .await.map_err(crate::forge::reqwest_err)?,
+                .await
+                .map_err(crate::forge::reqwest_err)?,
             )
             .await?;
 
@@ -394,9 +404,7 @@ impl ForgeClient for GitHubForgeClient {
 
     async fn list_repos(&self, org: &str) -> ForgeResult<Vec<ForgeRepo>> {
         // Try org endpoint first, fall back to user endpoint
-        let repos: Vec<GhRepo> = match self
-            .get_all_pages(&format!("/orgs/{org}/repos"), &[])
-            .await
+        let repos: Vec<GhRepo> = match self.get_all_pages(&format!("/orgs/{org}/repos"), &[]).await
         {
             Ok(repos) => repos,
             Err(_) => {
@@ -421,7 +429,8 @@ impl ForgeClient for GitHubForgeClient {
                 self.request(reqwest::Method::POST, &format!("/orgs/{org}/repos"))
                     .json(&body)
                     .send()
-                    .await.map_err(crate::forge::reqwest_err)?,
+                    .await
+                    .map_err(crate::forge::reqwest_err)?,
             )
             .await?;
 
@@ -459,7 +468,8 @@ impl ForgeClient for GitHubForgeClient {
                 )
                 .json(&body)
                 .send()
-                .await.map_err(crate::forge::reqwest_err)?,
+                .await
+                .map_err(crate::forge::reqwest_err)?,
             )
             .await?;
 

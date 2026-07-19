@@ -54,8 +54,7 @@ impl DeviceFlowConfig {
     /// Preset for a Forgejo instance.
     pub fn forgejo(base_url: &str, client_id: &str) -> Self {
         let base = base_url.trim_end_matches('/');
-        let is_local = base.starts_with("http://localhost")
-            || base.starts_with("http://127.0.0.1");
+        let is_local = base.starts_with("http://localhost") || base.starts_with("http://127.0.0.1");
         Self {
             client_id: client_id.to_string(),
             device_auth_url: format!("{base}/login/oauth/authorize/device"),
@@ -166,9 +165,15 @@ pub struct TokenResponse {
 impl std::fmt::Debug for TokenResponse {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("TokenResponse")
-            .field("access_token", &self.access_token.as_ref().map(|_| "[REDACTED]"))
+            .field(
+                "access_token",
+                &self.access_token.as_ref().map(|_| "[REDACTED]"),
+            )
             .field("token_type", &self.token_type)
-            .field("refresh_token", &self.refresh_token.as_ref().map(|_| "[REDACTED]"))
+            .field(
+                "refresh_token",
+                &self.refresh_token.as_ref().map(|_| "[REDACTED]"),
+            )
             .field("expires_in", &self.expires_in)
             .field("scope", &self.scope)
             .field("error", &self.error)
@@ -216,8 +221,10 @@ pub async fn run_device_flow(
         bail!("device code request failed ({status}): {body}");
     }
 
-    let device: DeviceCodeResponse =
-        resp.json().await.context("failed to parse device code response")?;
+    let device: DeviceCodeResponse = resp
+        .json()
+        .await
+        .context("failed to parse device code response")?;
 
     // Step 2: Validate verification URI matches expected domain
     validate_verification_uri(&device.verification_uri, &config.host)?;
@@ -274,7 +281,10 @@ pub async fn run_device_flow(
                 "slow_down" => {
                     // RFC 8628 §3.5: MUST increase interval by 5 seconds
                     interval_secs += 5;
-                    debug!(new_interval = interval_secs, "slow_down — increasing poll interval");
+                    debug!(
+                        new_interval = interval_secs,
+                        "slow_down — increasing poll interval"
+                    );
                     continue;
                 }
                 "expired_token" => {
@@ -313,8 +323,8 @@ pub async fn run_device_flow(
 /// points to the expected domain. Prevents phishing if the auth endpoint
 /// is compromised or returns a redirect to an attacker-controlled site.
 fn validate_verification_uri(uri: &str, expected_host: &str) -> Result<()> {
-    let uri_host = url_to_host(uri)
-        .ok_or_else(|| anyhow::anyhow!("verification_uri has no host: {uri}"))?;
+    let uri_host =
+        url_to_host(uri).ok_or_else(|| anyhow::anyhow!("verification_uri has no host: {uri}"))?;
 
     // Known domain mappings (auth domains that differ from API hosts)
     let allowed = match expected_host {

@@ -75,8 +75,10 @@ impl ForgeClient for ForgejoForgeClient {
         repo: &str,
         opts: &ListOpts,
     ) -> ForgeResult<Vec<ForgeIssue>> {
-        let mut req =
-            self.request(reqwest::Method::GET, &format!("/repos/{owner}/{repo}/issues"));
+        let mut req = self.request(
+            reqwest::Method::GET,
+            &format!("/repos/{owner}/{repo}/issues"),
+        );
 
         if let Some(state) = &opts.state {
             req = req.query(&[(
@@ -99,7 +101,9 @@ impl ForgeClient for ForgejoForgeClient {
         // Forgejo returns PRs mixed with issues unless filtered
         req = req.query(&[("type", "issues")]);
 
-        let resp = self.check_response(req.send().await.map_err(crate::forge::reqwest_err)?).await?;
+        let resp = self
+            .check_response(req.send().await.map_err(crate::forge::reqwest_err)?)
+            .await?;
         let issues: Vec<FjIssue> = resp.json().await.map_err(crate::forge::reqwest_err)?;
 
         Ok(issues
@@ -116,7 +120,8 @@ impl ForgeClient for ForgejoForgeClient {
                     &format!("/repos/{owner}/{repo}/issues/{number}"),
                 )
                 .send()
-                .await.map_err(crate::forge::reqwest_err)?,
+                .await
+                .map_err(crate::forge::reqwest_err)?,
             )
             .await?;
 
@@ -144,7 +149,8 @@ impl ForgeClient for ForgejoForgeClient {
                 )
                 .json(&body)
                 .send()
-                .await.map_err(crate::forge::reqwest_err)?,
+                .await
+                .map_err(crate::forge::reqwest_err)?,
             )
             .await?;
 
@@ -187,7 +193,8 @@ impl ForgeClient for ForgejoForgeClient {
                 )
                 .json(&body)
                 .send()
-                .await.map_err(crate::forge::reqwest_err)?,
+                .await
+                .map_err(crate::forge::reqwest_err)?,
             )
             .await?;
 
@@ -203,7 +210,8 @@ impl ForgeClient for ForgejoForgeClient {
                     &format!("/repos/{owner}/{repo}/labels"),
                 )
                 .send()
-                .await.map_err(crate::forge::reqwest_err)?,
+                .await
+                .map_err(crate::forge::reqwest_err)?,
             )
             .await?;
 
@@ -226,7 +234,8 @@ impl ForgeClient for ForgejoForgeClient {
                     &format!("/repos/{owner}/{repo}/milestones"),
                 )
                 .send()
-                .await.map_err(crate::forge::reqwest_err)?,
+                .await
+                .map_err(crate::forge::reqwest_err)?,
             )
             .await?;
 
@@ -252,7 +261,8 @@ impl ForgeClient for ForgejoForgeClient {
                 self.request(reqwest::Method::GET, &format!("/orgs/{org}/repos"))
                     .query(&[("limit", "50")])
                     .send()
-                    .await.map_err(crate::forge::reqwest_err)?,
+                    .await
+                    .map_err(crate::forge::reqwest_err)?,
             )
             .await?;
 
@@ -272,7 +282,8 @@ impl ForgeClient for ForgejoForgeClient {
                 self.request(reqwest::Method::POST, &format!("/orgs/{org}/repos"))
                     .json(&body)
                     .send()
-                    .await.map_err(crate::forge::reqwest_err)?,
+                    .await
+                    .map_err(crate::forge::reqwest_err)?,
             )
             .await?;
 
@@ -304,7 +315,8 @@ impl ForgeClient for ForgejoForgeClient {
                 )
                 .json(&body)
                 .send()
-                .await.map_err(crate::forge::reqwest_err)?,
+                .await
+                .map_err(crate::forge::reqwest_err)?,
             )
             .await?;
 
