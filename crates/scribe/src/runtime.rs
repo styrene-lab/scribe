@@ -177,10 +177,8 @@ impl ScribeRuntime {
             if !binding.sync_issues {
                 continue;
             }
-            if let Some(filter) = repo_filter {
-                if binding.full_name() != filter {
-                    continue;
-                }
+            if repo_filter.is_some_and(|filter| binding.full_name() != filter) {
+                continue;
             }
 
             let opts = ListOpts {
@@ -249,10 +247,8 @@ impl ScribeRuntime {
             if !binding.sync_issues {
                 continue;
             }
-            if let Some(filter) = repo_filter {
-                if binding.full_name() != filter {
-                    continue;
-                }
+            if repo_filter.is_some_and(|filter| binding.full_name() != filter) {
+                continue;
             }
 
             let maps = self
@@ -499,11 +495,11 @@ impl ScribeRuntime {
         // 2. Token store — try the canonical auth host for this forge kind,
         //    not the API base URL (fixes api.github.com vs github.com mismatch)
         let auth_host = canonical_auth_host(&endpoint.base_url, endpoint.kind);
-        if let Some(ref host) = auth_host {
-            if let Ok(Some(token)) = self.token_store.get_token(host) {
-                tracing::debug!(forge = %endpoint.id, host, source = "token_store", "resolved token");
-                return Some((token, TokenSource::TokenStore));
-            }
+        if let Some(ref host) = auth_host
+            && let Ok(Some(token)) = self.token_store.get_token(host)
+        {
+            tracing::debug!(forge = %endpoint.id, host, source = "token_store", "resolved token");
+            return Some((token, TokenSource::TokenStore));
         }
 
         // 3. Styrene secrets store / environment variable — ONLY in standalone CLI mode.

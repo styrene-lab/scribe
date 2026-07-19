@@ -87,7 +87,7 @@ async fn main() {
                 .expect("scribe MCP server failed");
         }
 
-        Some("--rpc") | _ => {
+        _ => {
             // Default: run as omegon extension (JSON-RPC over stdio, v2 bidirectional)
             omegon_extension::serve_v2(extension::ScribeExtension::new())
                 .await

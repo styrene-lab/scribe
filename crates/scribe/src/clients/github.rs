@@ -56,32 +56,31 @@ impl GitHubForgeClient {
     /// Check response status and log rate limit info.
     async fn check_response(&self, resp: reqwest::Response) -> ForgeResult<reqwest::Response> {
         // Log rate limit headers
-        if let Some(remaining) = resp.headers().get("x-ratelimit-remaining") {
-            if let Ok(remaining) = remaining.to_str().unwrap_or("?").parse::<u32>() {
-                if remaining < 100 {
-                    warn!(remaining, "GitHub API rate limit running low");
-                } else {
-                    debug!(remaining, "GitHub API rate limit");
-                }
+        if let Some(remaining) = resp.headers().get("x-ratelimit-remaining")
+            && let Ok(remaining) = remaining.to_str().unwrap_or("?").parse::<u32>()
+        {
+            if remaining < 100 {
+                warn!(remaining, "GitHub API rate limit running low");
+            } else {
+                debug!(remaining, "GitHub API rate limit");
             }
         }
 
         let status = resp.status();
-        if status == reqwest::StatusCode::FORBIDDEN {
-            if resp
+        if status == reqwest::StatusCode::FORBIDDEN
+            && resp
                 .headers()
                 .get("x-ratelimit-remaining")
                 .and_then(|v| v.to_str().ok())
                 == Some("0")
-            {
-                let reset = resp
-                    .headers()
-                    .get("x-ratelimit-reset")
-                    .and_then(|v| v.to_str().ok())
-                    .unwrap_or("unknown")
-                    .to_string();
-                return Err(ForgeError::RateLimited { reset_at: reset });
-            }
+        {
+            let reset = resp
+                .headers()
+                .get("x-ratelimit-reset")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("unknown")
+                .to_string();
+            return Err(ForgeError::RateLimited { reset_at: reset });
         }
 
         if !status.is_success() {
@@ -110,15 +109,14 @@ impl GitHubForgeClient {
                     .strip_prefix("https://")
                     .or_else(|| url.strip_prefix("http://"))
                     .and_then(|s| s.split('/').next())
+                    && next_host != expected_host
                 {
-                    if next_host != expected_host {
-                        tracing::warn!(
-                            expected = expected_host,
-                            got = next_host,
-                            "pagination Link header points to different host — refusing to follow"
-                        );
-                        return None;
-                    }
+                    tracing::warn!(
+                        expected = expected_host,
+                        got = next_host,
+                        "pagination Link header points to different host — refusing to follow"
+                    );
+                    return None;
                 }
 
                 return Some(url.to_string());

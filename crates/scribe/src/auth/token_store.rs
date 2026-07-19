@@ -128,16 +128,15 @@ impl TokenStore {
         let mut file = self.load()?;
 
         // Guard: don't overwrite an OAuth token that has richer metadata
-        if let Some(existing) = file.tokens.get(host) {
-            if existing.refresh_token.is_some() || existing.scopes.is_some() {
-                if !existing.is_expired() {
-                    tracing::debug!(
-                        host,
-                        "skipping store — existing OAuth token has richer metadata"
-                    );
-                    return Ok(());
-                }
-            }
+        if let Some(existing) = file.tokens.get(host)
+            && (existing.refresh_token.is_some() || existing.scopes.is_some())
+            && !existing.is_expired()
+        {
+            tracing::debug!(
+                host,
+                "skipping store — existing OAuth token has richer metadata"
+            );
+            return Ok(());
         }
 
         file.tokens.insert(

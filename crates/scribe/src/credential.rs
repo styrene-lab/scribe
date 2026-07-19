@@ -61,14 +61,11 @@ fn is_allowed_host(host: &str) -> bool {
 
 /// Check if an IP is in the 172.16.0.0/12 range.
 fn is_rfc1918_172(domain: &str) -> bool {
-    if let Some(rest) = domain.strip_prefix("172.") {
-        if let Some(second_octet) = rest.split('.').next() {
-            if let Ok(n) = second_octet.parse::<u8>() {
-                return (16..=31).contains(&n);
-            }
-        }
-    }
-    false
+    domain
+        .strip_prefix("172.")
+        .and_then(|rest| rest.split('.').next())
+        .and_then(|octet| octet.parse::<u8>().ok())
+        .is_some_and(|octet| (16..=31).contains(&octet))
 }
 
 /// Parse git-credential protocol input from stdin.
@@ -165,15 +162,15 @@ pub async fn handle_credential(operation: &str, token_store: &TokenStore) -> Res
                 // that to wipe a legitimate OAuth session.
                 //
                 // Plain tokens (from `store` or env) can be erased freely.
-                if let Ok(Some(stored)) = token_store.get_stored_token(host) {
-                    if stored.refresh_token.is_some() || stored.scopes.is_some() {
-                        tracing::info!(
-                            host,
-                            "erase skipped — OAuth token with metadata preserved. \
-                             Use `scribe-agent auth revoke` to remove explicitly."
-                        );
-                        return Ok(());
-                    }
+                if let Ok(Some(stored)) = token_store.get_stored_token(host)
+                    && (stored.refresh_token.is_some() || stored.scopes.is_some())
+                {
+                    tracing::info!(
+                        host,
+                        "erase skipped — OAuth token with metadata preserved. \
+                         Use `scribe-agent auth revoke` to remove explicitly."
+                    );
+                    return Ok(());
                 }
 
                 token_store.remove_token(host)?;

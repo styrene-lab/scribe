@@ -146,7 +146,7 @@ impl Extension for ScribeExtension {
                 // over the pipe — never touch disk or env vars.
                 let secrets: std::collections::HashMap<String, String> =
                     serde_json::from_value(params)
-                        .map_err(|e| ExtError::invalid_params(&format!("invalid secrets: {e}")))?;
+                        .map_err(|e| ExtError::invalid_params(format!("invalid secrets: {e}")))?;
                 let mut rt = self.runtime.lock().await;
                 rt.bootstrap_secrets(secrets);
                 Ok(json!({ "acknowledged": true }))
@@ -165,7 +165,7 @@ impl Extension for ScribeExtension {
                 let rt = self.runtime.lock().await;
                 rt.sync_issues(repo.as_deref())
                     .await
-                    .map_err(|e| ExtError::internal_error(&format!("{e:#}")))
+                    .map_err(|e| ExtError::internal_error(format!("{e:#}")))
             }
 
             "scribe_list_issues" => {
@@ -184,7 +184,7 @@ impl Extension for ScribeExtension {
                 let rt = self.runtime.lock().await;
                 rt.list_issues(repo, state, &labels)
                     .await
-                    .map_err(|e| ExtError::internal_error(&format!("{e:#}")))
+                    .map_err(|e| ExtError::internal_error(format!("{e:#}")))
             }
 
             "scribe_log" => {
@@ -199,7 +199,7 @@ impl Extension for ScribeExtension {
 
                 let rt = self.runtime.lock().await;
                 rt.log_work(content, category)
-                    .map_err(|e| ExtError::internal_error(&format!("{e:#}")))
+                    .map_err(|e| ExtError::internal_error(format!("{e:#}")))
             }
 
             "scribe_timeline" => {
@@ -212,7 +212,7 @@ impl Extension for ScribeExtension {
                 let rt = self.runtime.lock().await;
                 rt.timeline(repo, per_page)
                     .await
-                    .map_err(|e| ExtError::internal_error(&format!("{e:#}")))
+                    .map_err(|e| ExtError::internal_error(format!("{e:#}")))
             }
 
             "scribe_forge_status" => {

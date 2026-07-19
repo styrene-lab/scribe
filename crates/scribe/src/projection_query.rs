@@ -156,7 +156,6 @@ mod tests {
     fn page_contract_has_bounded_defaults() {
         assert_eq!(DEFAULT_PAGE_SIZE, 50);
         assert_eq!(MAX_PAGE_SIZE, 200);
-        assert!(MAX_PAGE_SIZE > DEFAULT_PAGE_SIZE);
     }
 
     #[test]

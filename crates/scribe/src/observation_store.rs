@@ -100,8 +100,7 @@ async fn persist_in_transaction(
         .to_owned();
     let installation_id = parse_uuid(item.authority.installation_id.as_str(), "installation_id")?;
     let work_item_id = deterministic_work_item_id(input.workspace_id, &native_id);
-    let projection_version = i32::try_from(item.provenance.projection_version)
-        .map_err(|_| ObservationStoreError::Invalid("projection version exceeds i32".into()))?;
+    let projection_version = i32::from(item.provenance.projection_version);
     let lifecycle_category = serde_json::to_value(item.lifecycle.category)?
         .as_str()
         .ok_or_else(|| ObservationStoreError::Invalid("lifecycle category is not a string".into()))?
