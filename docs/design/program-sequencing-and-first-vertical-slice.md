@@ -25,7 +25,7 @@ Convert the design program into an evidence-driven delivery sequence with explic
 - Define the first dogfood workflow and measurable success criteria.
 - Inventory current consumers and decide whether migration or clean break is justified.
 - Separate upstream `styrene-work` changes from Scribe-local implementation.
-- Deliver one read-only end-to-end slice before introducing remote mutation or bidirectional synchronization.
+- Deliver one read-only end-to-end slice before introducing remote mutation.
 - Establish milestones for domain/storage, provider observation, API, UI, commands, Hub deployment, and integration clients.
 - Define exit criteria and explicit deferred scope for every milestone.
 - Track cross-repository changes and compatibility matrices.
@@ -34,7 +34,7 @@ Convert the design program into an evidence-driven delivery sequence with explic
 
 - **Finding 1:** The original program had no critical path; all architecture nodes could progress independently and create incompatible assumptions.
 - **Finding 2:** Attempting provider breadth, team domain, realtime API, UI, mutation, and Hub deployment concurrently would maximize rework.
-- **Finding 3:** Bidirectional mirroring should not be on the MVP critical path unless dogfood proves link-only federation insufficient.
+- **Finding 3:** Perpetual bidirectional synchronization between writable systems is not a product goal. External coordination systems should be imported and cut over; enduring provider authorities are observed and commanded explicitly.
 - **Finding 4:** A read-only vertical slice is necessary but insufficient as the final milestone; one guarded mutation must eventually prove authority routing.
 
 ## Delivery decision
@@ -100,7 +100,7 @@ No bulk, cross-authority, assignment, relation, comment, or mirroring mutation s
 
 - GitHub and GitLab ingestion
 - Pull requests, reviews, checks, releases, and deployments
-- Bidirectional issue synchronization or Git repository mirroring
+- Perpetual bidirectional issue synchronization and Git repository mirroring
 - Markplane mutation from Scribe; the first Markplane integration is a read-only repository source
 - Flynt task materialization
 - Omegon execution ingestion or agent-initiated mutation; v0.1 MCP is read-only reach-back context
@@ -122,7 +122,7 @@ No bulk, cross-authority, assignment, relation, comment, or mirroring mutation s
 | 6 | Hub dogfood | Backup/restore, restart, upgrade, metrics, and degraded-source drill pass on Brutus. |
 | 7 | Guarded mutation | One issue-state command passes conflict, timeout, replay, permission, and reconciliation tests. |
 
-GitHub support begins only after Gate 6. Markplane becomes the next source adapter after Hub dogfood because it proves cross-authority composition rather than merely adding another forge. Mirroring remains outside the plan until dogfood evidence demonstrates that observation plus native deep links is insufficient.
+GitHub support begins only after Gate 6. Markplane becomes the next source adapter after Hub dogfood because it proves cross-authority composition rather than merely adding another forge. Permanent bidirectional synchronization is outside the product strategy; bounded migration importers or one-way downstream bridges are added only for evidenced engagements.
 
 ### Gate prerequisites now fixed
 
@@ -137,7 +137,7 @@ GitHub support begins only after Gate 6. Markplane becomes the next source adapt
 3. Add explicit Scribe-owned relations between those objects and engagements.
 4. Prove one guarded Forgejo issue-state mutation.
 5. Add GitHub observation only when external upstream coordination becomes an active team need.
-6. Reassess mirroring only after operating evidence shows link-only federation is inadequate.
+6. Add a bounded migration importer or optional one-way downstream bridge only when an active engagement supplies concrete source data, destination needs, and an owner outside Scribe core.
 
 No item in this order implies hosted SaaS, multi-tenant billing, enterprise identity, or distributed workers.
 
@@ -148,7 +148,7 @@ No item in this order implies hosted SaaS, multi-tenant billing, enterprise iden
 - `scribe`, `styrene-work`, and `styrene-hub` form the initial cross-repo fixture.
 - The service is a modular monolith with one small PostgreSQL primary on Hub.
 - Provider mutation is separately gated and begins with one issue-state transition.
-- GitHub ingestion and mirroring are not v0.1 requirements.
+- GitHub ingestion is not a v0.1 requirement; perpetual bidirectional synchronization is not a product goal.
 - Gate 1's bounded `styrene-work` schema is the only upstream blocker for the read-only slice; broader work and mutation contracts follow evidence.
 - Provider mutation remains disabled until Gate 7 passes and an administrator explicitly enables the installation capability.
 - The clean break is authorized against audited state; any later-discovered non-empty legacy database uses an offline one-way importer rather than a compatibility runtime.

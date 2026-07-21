@@ -17,7 +17,7 @@ open_questions = []
 
 # Scribe — Styrene Forge Workbench
 
-Transform Scribe from a forge issue-sync extension into the **lab-in-a-box work nucleus for Styrene Forge**. Scribe composes work across the repositories, forges, people, and agents attached to one operator-owned Styrene Hub through `styrene-work`; owns shared coordination state that does not belong in a repository; and integrates tightly with Styrene Forge, Markplane, Signum, Flynt, Omegon, and Auspex without cloning Jira or replacing Forgejo.
+Transform Scribe from a forge issue-sync extension into the **lab-in-a-box work nucleus for Styrene Forge**. Scribe composes work across the repositories, forges, people, and agents attached to one operator-owned Styrene Hub through `styrene-work`; owns shared coordination state that does not belong in a repository; and integrates tightly with Styrene Forge, Markplane, Signum, Flynt, Omegon, and Auspex without cloning Jira or replacing Forgejo. External coordination systems are consolidated through staged import and explicit cutover rather than perpetual synchronization; optional reporting destinations consume one-way projections outside Scribe core.
 
 The initial product is not an enterprise SaaS and not a general distributed-large-team platform. It serves one lab, one Hub, one administrative trust domain, and a small collaborating team. The contracts preserve authority, workspace scope, revisions, and replaceable storage boundaries so additional Hubs, organizations, workers, and hosted control planes can be added later without a rewrite, but those deployment modes do not shape the first feature set.
 
@@ -51,7 +51,8 @@ This is a sizing target, not a hard-coded product license limit. The design must
 
 - Preserve useful forge clients, authentication, engagement concepts, migration tests, and extension tooling where sound.
 - Make coordination reach-back: Flynt, Omegon, Auspex, and automation call Scribe's network API/MCP boundary for shared state; Scribe does not mount or crawl their local stores. v0.1 MCP is remote Streamable HTTP and read-only; any later stdio support is only a stateless proxy.
-- Rewrite the issue↔Codex-task-file architecture rather than preserving it as a product mode. A one-way legacy importer is created only if non-empty deployed state is discovered.
+- Rewrite the issue↔Codex-task-file architecture rather than preserving it as a product mode. A bounded one-way legacy importer is created only if non-empty deployed state is discovered; broader legacy coordination sources use the same staged inventory, dry-run, validation, and explicit-cutover posture.
+- Do not build perpetual bidirectional synchronization with other coordination systems. Enduring forge authorities are observed and commanded explicitly; optional reporting destinations receive one-way projections through separately packaged bridges.
 - Do not duplicate Git hosting, pull requests, CI, registry, or repository administration already supplied by Forgejo.
 - Do not implement enterprise or hosted-SaaS machinery in anticipation: multi-tenant billing, SCIM, SAML matrices, HA workers, regional replication, arbitrary workflow engines, compliance bundles, and portfolio finance are deferred.
 - Preserve future scale through explicit IDs, workspace scope, authority boundaries, event/idempotency contracts, and storage interfaces—not through dormant distributed infrastructure.

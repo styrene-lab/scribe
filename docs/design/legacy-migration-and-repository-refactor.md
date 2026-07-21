@@ -59,7 +59,7 @@ Plan an incremental transformation that preserves useful code while retiring arc
 Scribe will make a **clean architectural break with selective data import**, not carry the old runtime as a permanent compatibility layer.
 
 - The current seven extension tools receive a time-bounded compatibility shim only if a real operator is identified before implementation starts; absent that evidence, they may change with the first Workbench release.
-- Existing `scribe.toml`, `sync.db`, and work logs are import sources. Import is one-way, dry-run capable, and backup-first. The new service does not dual-write the old schema.
+- Existing `scribe.toml`, `sync.db`, and work logs are import sources. Import is one-way, dry-run capable, backup-first, idempotent by stable source identity, and completed through explicit cutover. The new service does not dual-write the old schema or continue polling it after cutover.
 - Codex integration is removed from the default build immediately and then moved out of the core repository or deleted. Flynt owns repository-local forge/task materialization.
 - The existing Forgejo/GitHub clients, OAuth/token/credential logic, typed forge errors, stable engagement IDs, and migration-test patterns are source material subject to extraction tests—not presumed stable APIs.
 - The `styrene-forge` crate name is retired or renamed before a public Workbench SDK is published to avoid colliding with the Styrene Forge product identity.
