@@ -187,8 +187,29 @@ creation time, ciphertext size/checksum, plaintext dump checksum, encryption
 recipient, installation ID, and restore-test status. It contains no database URL,
 credentials, provider tokens, workspace content, or encryption identity.
 
-This increment does **not** restore into a database. Restore mutation remains
-blocked until Scribe can prove that the destination database is empty/disposable,
-check supported schema compatibility, run domain-integrity checks, and capture a
-timed recovery-drill result. `verify` proves bundle readability and PostgreSQL
-catalog validity only; it must not be represented as a successful restore drill.
+Guarded restore into a pre-created disposable database:
+
+```bash
+scripts/scribe-backup restore \
+  --bundle /mnt/scribe-backup/scribe-lab-01-<timestamp>.bundle \
+  --identity /run/secrets/backup-age-identity \
+  --database-url "$SCRIBE_RESTORE_DATABASE_URL" \
+  --expect-empty-database scribe_restore_drill \
+  --supported-schema-version 1 \
+  --evidence ./scribe-restore-evidence.json \
+  --migrate-command scribe-agent migrate --database-url "$SCRIBE_RESTORE_DATABASE_URL"
+```
+
+Restore refuses to mutate unless the URL resolves to the exact database named by
+`--expect-empty-database` and that database contains no user tables, views,
+materialized views, sequences, or foreign tables. It verifies and decrypts the
+bundle before running `pg_restore` with owner/privilege restoration disabled,
+`--exit-on-error`, and one transaction. It rejects bundles newer than the
+supported schema, optionally runs the supplied forward-migration command, checks
+that public tables exist, and writes timestamped JSON evidence only after all
+steps pass. The database itself must be created and designated disposable by the
+operator or recovery controller; the command never drops or creates databases.
+
+The evidence proves a guarded database restore and basic catalog integrity. A
+full quarterly drill still requires the application-level authenticate → view →
+mutate → audit → reconcile checks and operator sign-off.

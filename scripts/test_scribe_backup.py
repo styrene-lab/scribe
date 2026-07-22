@@ -70,10 +70,10 @@ class BackupTests(unittest.TestCase):
                 )
             )
             args = type("Args", (), {"bundle": bundle, "identity": Path("key.txt")})()
-            with mock.patch.object(backup, "decrypt_and_check") as decrypt:
+            with mock.patch.object(backup, "run") as run:
                 with self.assertRaisesRegex(RuntimeError, "checksum mismatch"):
                     backup.verify(args)
-                decrypt.assert_not_called()
+                run.assert_not_called()
 
     def test_verify_checks_decrypted_dump_and_restore_catalog(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -96,9 +96,29 @@ class BackupTests(unittest.TestCase):
                 )
             )
             args = type("Args", (), {"bundle": bundle, "identity": Path("key.txt")})()
-            with mock.patch.object(backup, "decrypt_and_check", return_value="plain-digest") as decrypt:
-                backup.verify(args)
-                decrypt.assert_called_once_with(bundle.resolve() / "database.dump.age", Path("key.txt"))
+            def fake_run(command, **kwargs):
+                if "--output" in command:
+                    output = Path(command[command.index("--output") + 1])
+                    output.write_text("plain")
+                return mock.Mock()
+
+            with mock.patch.object(backup, "require_tool", side_effect=lambda name: name):
+                with mock.patch.object(backup, "run", side_effect=fake_run):
+                    with mock.patch.object(backup, "sha256", side_effect=[encrypted_digest, "plain-digest"]):
+                        backup.verify(args)
+
+    def test_empty_target_requires_exact_name_and_no_user_relations(self):
+        with mock.patch.object(backup, "require_tool", return_value="psql"):
+            with mock.patch.object(backup, "database_name", return_value="restore"):
+                with mock.patch.object(backup.subprocess, "run", return_value=mock.Mock(stdout="0\n")):
+                    backup.enforce_empty_target("postgresql://target", "restore")
+            with mock.patch.object(backup, "database_name", return_value="production"):
+                with self.assertRaisesRegex(RuntimeError, "expected explicit disposable"):
+                    backup.enforce_empty_target("postgresql://target", "restore")
+            with mock.patch.object(backup, "database_name", return_value="restore"):
+                with mock.patch.object(backup.subprocess, "run", return_value=mock.Mock(stdout="1\n")):
+                    with self.assertRaisesRegex(RuntimeError, "not empty"):
+                        backup.enforce_empty_target("postgresql://target", "restore")
 
 
 if __name__ == "__main__":

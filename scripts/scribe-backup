@@ -143,8 +143,8 @@ def export(args: argparse.Namespace) -> None:
         raise
 
 
-def verify(args: argparse.Namespace) -> None:
-    bundle = args.bundle.resolve(strict=True)
+def load_and_verify(bundle: Path, identity: Path, clear: Path) -> dict:
+    bundle = bundle.resolve(strict=True)
     manifest = json.loads((bundle / "manifest.json").read_text())
     if manifest.get("format_version") != FORMAT_VERSION:
         raise RuntimeError("unsupported backup bundle format")
@@ -154,9 +154,88 @@ def verify(args: argparse.Namespace) -> None:
         raise RuntimeError("encrypted dump checksum mismatch")
     if encrypted.stat().st_size != expected["bytes"]:
         raise RuntimeError("encrypted dump size mismatch")
-    if decrypt_and_check(encrypted, args.identity) != expected["plaintext_sha256"]:
+    run([require_tool("age"), "--decrypt", "--identity", str(identity), "--output", str(clear), str(encrypted)])
+    if sha256(clear) != expected["plaintext_sha256"]:
         raise RuntimeError("decrypted dump checksum mismatch")
+    run([require_tool("pg_restore"), "--list", str(clear)], stdout=subprocess.DEVNULL)
+    return manifest
+
+
+def verify(args: argparse.Namespace) -> None:
+    with tempfile.NamedTemporaryFile(prefix="scribe-verify-", suffix=".dump") as clear:
+        bundle = args.bundle.resolve(strict=True)
+        load_and_verify(bundle, args.identity, Path(clear.name))
     print(f"verified {bundle}")
+
+
+def database_name(database_url: str) -> str:
+    result = subprocess.run(
+        [require_tool("psql"), "--no-align", "--tuples-only", database_url, "-c", "SELECT current_database()"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout.strip()
+
+
+def enforce_empty_target(database_url: str, expected_name: str) -> None:
+    actual = database_name(database_url)
+    if actual != expected_name:
+        raise RuntimeError(f"target database is {actual}, expected explicit disposable database {expected_name}")
+    result = subprocess.run(
+        [
+            require_tool("psql"), "--no-align", "--tuples-only", database_url, "-c",
+            "SELECT count(*) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname !~ '^pg_toast' AND c.relkind IN ('r','p','v','m','S','f')",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    if result.stdout.strip() != "0":
+        raise RuntimeError("target database is not empty")
+
+
+def restore(args: argparse.Namespace) -> None:
+    started = dt.datetime.now(dt.timezone.utc)
+    enforce_empty_target(args.database_url, args.expect_empty_database)
+    with tempfile.NamedTemporaryFile(prefix="scribe-restore-", suffix=".dump") as clear:
+        manifest = load_and_verify(args.bundle, args.identity, Path(clear.name))
+        if manifest["schema_version"] > args.supported_schema_version:
+            raise RuntimeError(
+                f"bundle schema {manifest['schema_version']} is newer than supported schema {args.supported_schema_version}"
+            )
+        run([
+            require_tool("pg_restore"), "--exit-on-error", "--no-owner", "--no-privileges",
+            "--single-transaction", "--dbname", args.database_url, clear.name,
+        ])
+    if args.migrate_command:
+        run(args.migrate_command)
+    integrity = subprocess.run(
+        [
+            require_tool("psql"), "--no-align", "--tuples-only", args.database_url, "-c",
+            "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    if int(integrity) == 0:
+        raise RuntimeError("restored database contains no public tables")
+    finished = dt.datetime.now(dt.timezone.utc)
+    evidence = {
+        "result": "passed",
+        "bundle": str(args.bundle.resolve()),
+        "bundle_created_at": manifest["created_at"],
+        "installation_id": manifest["installation_id"],
+        "source_schema_version": manifest["schema_version"],
+        "target_database": args.expect_empty_database,
+        "public_table_count": int(integrity),
+        "started_at": started.isoformat().replace("+00:00", "Z"),
+        "finished_at": finished.isoformat().replace("+00:00", "Z"),
+        "duration_seconds": max(0.001, round((finished - started).total_seconds(), 3)),
+    }
+    args.evidence.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n")
+    print(f"restored {args.bundle.resolve()} into {args.expect_empty_database}")
 
 
 def parser() -> argparse.ArgumentParser:
@@ -175,6 +254,15 @@ def parser() -> argparse.ArgumentParser:
     check.add_argument("--bundle", required=True, type=Path)
     check.add_argument("--identity", required=True, type=Path)
     check.set_defaults(action=verify)
+    restore_command = commands.add_parser("restore")
+    restore_command.add_argument("--bundle", required=True, type=Path)
+    restore_command.add_argument("--identity", required=True, type=Path)
+    restore_command.add_argument("--database-url", required=True)
+    restore_command.add_argument("--expect-empty-database", required=True)
+    restore_command.add_argument("--supported-schema-version", required=True, type=int)
+    restore_command.add_argument("--evidence", required=True, type=Path)
+    restore_command.add_argument("--migrate-command", nargs=argparse.REMAINDER)
+    restore_command.set_defaults(action=restore)
     return result
 
 
