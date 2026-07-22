@@ -11,10 +11,12 @@ This disposable drill proves the application-level recovery contract against rea
 7. confirms Forgejo is authoritative and now reports the issue closed; and
 8. confirms the append-only audit event identifies the recovery operator.
 
-Run from the repository root with Podman Compose or Docker Compose available:
+Run from the repository root with Podman Compose (the default) or Docker Compose:
 
 ```bash
 deploy/drill/run-drill.sh
+# or
+COMPOSE_COMMAND="docker compose" deploy/drill/run-drill.sh
 ```
 
 The script builds the current checkout, uses ephemeral credentials and named volumes, prints JSON evidence on success, and removes all drill containers and volumes on exit. The credential is supplied to Scribe under the `styrene-secrets` conventional environment name `STYRENE_SECRET_SCRIBE_DRILL_FORGEJO_TOKEN`; it is never written to the repository or evidence output.

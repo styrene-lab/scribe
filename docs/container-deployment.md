@@ -233,3 +233,24 @@ issue content.
 The evidence proves a guarded database restore and basic catalog integrity. A
 full quarterly drill still requires the application-level authenticate → view →
 mutate → audit → reconcile checks and operator sign-off.
+
+## Release automation and artifact handoff
+
+Pull requests and `main` pushes run `.github/workflows/validate.yml`: locked Rust
+tests, Clippy with warnings denied, a production Containerfile build, Kubernetes
+render validation, backup utility tests, and a Trivy source scan. The heavier
+Forgejo application recovery drill runs weekly and on demand through
+`.github/workflows/recovery-drill.yml`; its evidence is retained for 30 days.
+
+A tag matching `vMAJOR.MINOR.PATCH` invokes `.github/workflows/release-image.yml`.
+The workflow refuses to overwrite either the semantic-version tag or the full
+commit-SHA tag, publishes an amd64/arm64 image with embedded SBOM and BuildKit
+provenance, scans the digest, signs it keylessly with GitHub OIDC, and verifies
+the signature and provenance before producing a deployment handoff artifact.
+All third-party workflow actions are pinned to immutable commit SHAs.
+
+The handoff contains the digest-qualified image, raw digest, checksums, and a
+script that updates the local Kustomize base and renders it. It does not apply to
+a cluster: release publication and deployment remain separate authority
+boundaries. Review the rendered diff, commit the digest change, then use the
+server-side dry-run and migration sequence above.

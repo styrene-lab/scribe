@@ -11,7 +11,18 @@ installation_id=22222222-2222-4222-8222-222222222222
 binding_id=33333333-3333-4333-8333-333333333333
 
 compose() {
-  podman compose --project-name "$project" --file "$compose_file" "$@"
+  local -a command
+  read -r -a command <<<"${COMPOSE_COMMAND:-podman compose}"
+  "${command[@]}" --project-name "$project" --file "$compose_file" "$@"
+}
+container_port() {
+  local container=$1
+  local port=$2
+  if [[ ${COMPOSE_COMMAND:-podman compose} == docker* ]]; then
+    docker port "$container" "$port"
+  else
+    podman port "$container" "$port"
+  fi
 }
 fail() {
   compose ps >&2 || true
@@ -32,7 +43,7 @@ for _ in $(seq 1 90); do
 done
 compose exec -T forgejo forgejo admin user create --username "$admin" --password "$password" --email drill@example.invalid --admin --must-change-password=false
 
-forgejo_port=$(podman port "${project}_forgejo_1" 3000/tcp | sed 's/.*://')
+forgejo_port=$(container_port "${project}_forgejo_1" 3000/tcp | sed 's/.*://')
 forgejo=http://127.0.0.1:"$forgejo_port"
 api="$forgejo/api/v1"
 auth=(-u "$admin:$password" -H 'Content-Type: application/json')
@@ -75,7 +86,7 @@ INSERT INTO repository_bindings(workspace_id,id,installation_id,native_repositor
 VALUES ('$workspace_id','$binding_id','$installation_id','1','$admin','recovery-drill','http://forgejo:3000/$admin/recovery-drill');
 SQL
 compose up --detach scribe
-scribe_port=$(podman port "${project}_scribe_1" 3000/tcp | sed 's/.*://')
+scribe_port=$(container_port "${project}_scribe_1" 3000/tcp | sed 's/.*://')
 scribe=http://127.0.0.1:"$scribe_port"
 for _ in $(seq 1 120); do
   curl --fail --silent "$scribe/health/ready" >/dev/null 2>&1 && break

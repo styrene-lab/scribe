@@ -1,0 +1,57 @@
+name: Validate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust tests and lints
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v4
+      - uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c # stable
+      - uses: Swatinem/rust-cache@7e35be21c2b94d972b1143087fabc27d7dc881ef # v2
+      - run: cargo test --workspace --locked
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  deployment:
+    name: Container and deployment contract
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v4
+      - uses: docker/setup-buildx-action@5b9cf3909b54a280b6df6eee035755eb1f2fd611 # v3
+      - name: Build production image
+        uses: docker/build-push-action@cb941d0b895b09c17fa011d41c411b33c752cf28 # v6
+        with:
+          context: .
+          file: Containerfile
+          push: false
+          tags: scribe:validate
+          build-args: |
+            VERSION=0.0.0-validate
+            REVISION=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Render Kubernetes base
+        run: kubectl kustomize deploy/kubernetes/base > /tmp/scribe.yaml
+      - name: Validate rendered Kubernetes resources
+        run: kubectl apply --dry-run=client --validate=false -f /tmp/scribe.yaml >/dev/null
+      - name: Test backup utility
+        run: python3 -m unittest scripts/test_scribe_backup.py
+      - name: Scan source tree
+        uses: aquasecurity/trivy-action@c07df6fec6fa692e6fd1200d50aaa1fdd66f03c8 # 0.31.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
