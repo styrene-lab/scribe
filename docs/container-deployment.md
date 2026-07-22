@@ -143,3 +143,52 @@ Deployment order is operationally significant:
 Do not blindly re-apply a completed Job with the same name. Delete/recreate it or
 use a release-specific Job name so Kubernetes executes each migration exactly
 once per rollout.
+
+## Removable-media backup bundles
+
+`scripts/scribe-backup` implements the first recoverability slice. It creates an
+encrypted, versioned bundle containing a PostgreSQL custom-format dump and a
+non-secret JSON manifest. The exporter refuses media unless all of these checks
+pass:
+
+- the resolved target is a writable directory on ext4;
+- its filesystem label is `SCRIBE_BACKUP_<installation-id>`;
+- its backing device is not the root filesystem device;
+- `pg_dump`, `pg_restore`, `age`, and `findmnt` are available.
+
+The clear custom-format dump exists only in a mode-restricted temporary staging
+directory on the removable filesystem. Before publication, the exporter encrypts
+it with an age recipient, deletes the clear dump, decrypts the ciphertext through
+the supplied identity, verifies the plaintext SHA-256, and runs
+`pg_restore --list`. It fsyncs both files and directory metadata, then atomically
+renames the staging directory to its final immutable bundle name.
+
+```bash
+scripts/scribe-backup export \
+  --database-url "$SCRIBE_DATABASE_URL" \
+  --media /mnt/scribe-backup \
+  --installation-id lab-01 \
+  --recipient "$(cat /run/secrets/backup-age-recipient)" \
+  --identity /run/secrets/backup-age-identity \
+  --application-version 0.1.0 \
+  --schema-version 1
+```
+
+Re-verify an existing bundle without connecting to PostgreSQL:
+
+```bash
+scripts/scribe-backup verify \
+  --bundle /mnt/scribe-backup/scribe-lab-01-<timestamp>.bundle \
+  --identity /run/secrets/backup-age-identity
+```
+
+The manifest records format, application, schema and PostgreSQL versions,
+creation time, ciphertext size/checksum, plaintext dump checksum, encryption
+recipient, installation ID, and restore-test status. It contains no database URL,
+credentials, provider tokens, workspace content, or encryption identity.
+
+This increment does **not** restore into a database. Restore mutation remains
+blocked until Scribe can prove that the destination database is empty/disposable,
+check supported schema compatibility, run domain-integrity checks, and capture a
+timed recovery-drill result. `verify` proves bundle readability and PostgreSQL
+catalog validity only; it must not be represented as a successful restore drill.

@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Create and verify encrypted Scribe PostgreSQL backup bundles."""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+FORMAT_VERSION = 1
+SUPPORTED_FILESYSTEM = "ext4"
+
+
+def run(args: list[str], *, stdin=None, stdout=None) -> subprocess.CompletedProcess:
+    return subprocess.run(args, stdin=stdin, stdout=stdout, check=True)
+
+
+def require_tool(name: str) -> str:
+    path = shutil.which(name)
+    if path is None:
+        raise RuntimeError(f"required tool is unavailable: {name}")
+    return path
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for block in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def mount_properties(media: Path) -> tuple[str, str, str]:
+    result = subprocess.run(
+        [require_tool("findmnt"), "--noheadings", "--output", "FSTYPE,LABEL,SOURCE", "--target", str(media)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    fields = result.stdout.strip().split(maxsplit=2)
+    if len(fields) != 3:
+        raise RuntimeError("could not determine media filesystem, label, and device")
+    return fields[0], fields[1], fields[2]
+
+
+def validate_media(media: Path, installation_id: str) -> Path:
+    media = media.resolve(strict=True)
+    if not media.is_dir():
+        raise RuntimeError("media target must be a directory")
+    filesystem, label, device = mount_properties(media)
+    expected_label = f"SCRIBE_BACKUP_{installation_id}"
+    if filesystem != SUPPORTED_FILESYSTEM:
+        raise RuntimeError(f"media filesystem must be ext4, found {filesystem}")
+    if label != expected_label:
+        raise RuntimeError(f"media label must be {expected_label}, found {label}")
+    root_device = mount_properties(Path("/"))[2]
+    if device == root_device:
+        raise RuntimeError("backup media must not be the root filesystem device")
+    if not os.access(media, os.W_OK):
+        raise RuntimeError("backup media is not writable by the current user")
+    return media
+
+
+def decrypt_and_check(encrypted_dump: Path, identity: Path) -> str:
+    age = require_tool("age")
+    pg_restore = require_tool("pg_restore")
+    with tempfile.NamedTemporaryFile(prefix="scribe-verify-", suffix=".dump") as clear:
+        run([age, "--decrypt", "--identity", str(identity), "--output", clear.name, str(encrypted_dump)])
+        run([pg_restore, "--list", clear.name], stdout=subprocess.DEVNULL)
+        return sha256(Path(clear.name))
+
+
+def export(args: argparse.Namespace) -> None:
+    media = validate_media(args.media, args.installation_id)
+    pg_dump = require_tool("pg_dump")
+    age = require_tool("age")
+    require_tool("pg_restore")
+    created = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+    stamp = created.strftime("%Y%m%dT%H%M%SZ")
+    final = media / f"scribe-{args.installation_id}-{stamp}.bundle"
+    if final.exists():
+        raise RuntimeError(f"bundle already exists: {final}")
+
+    staging = Path(tempfile.mkdtemp(prefix=".scribe-backup-", dir=media))
+    os.chmod(staging, 0o700)
+    clear = staging / "database.dump"
+    encrypted = staging / "database.dump.age"
+    try:
+        run([pg_dump, "--format=custom", "--file", str(clear), args.database_url])
+        run([age, "--recipient", args.recipient, "--output", str(encrypted), str(clear)])
+        clear_digest = sha256(clear)
+        clear.unlink()
+        verified_digest = decrypt_and_check(encrypted, args.identity)
+        if verified_digest != clear_digest:
+            raise RuntimeError("decrypted dump checksum does not match the pg_dump output")
+
+        manifest = {
+            "format_version": FORMAT_VERSION,
+            "created_at": created.isoformat().replace("+00:00", "Z"),
+            "installation_id": args.installation_id,
+            "application_version": args.application_version,
+            "schema_version": args.schema_version,
+            "postgres_version": subprocess.run(
+                [pg_dump, "--version"], check=True, capture_output=True, text=True
+            ).stdout.strip(),
+            "encryption": {"algorithm": "age", "recipient": args.recipient},
+            "files": {
+                "database.dump.age": {
+                    "sha256": sha256(encrypted),
+                    "plaintext_sha256": clear_digest,
+                    "bytes": encrypted.stat().st_size,
+                }
+            },
+            "restore_tested": False,
+        }
+        manifest_path = staging / "manifest.json"
+        manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+        for path in (encrypted, manifest_path):
+            with path.open("rb") as handle:
+                os.fsync(handle.fileno())
+        directory_fd = os.open(staging, os.O_RDONLY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+        staging.rename(final)
+        media_fd = os.open(media, os.O_RDONLY)
+        try:
+            os.fsync(media_fd)
+        finally:
+            os.close(media_fd)
+        print(final)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+
+
+def verify(args: argparse.Namespace) -> None:
+    bundle = args.bundle.resolve(strict=True)
+    manifest = json.loads((bundle / "manifest.json").read_text())
+    if manifest.get("format_version") != FORMAT_VERSION:
+        raise RuntimeError("unsupported backup bundle format")
+    encrypted = bundle / "database.dump.age"
+    expected = manifest["files"][encrypted.name]
+    if sha256(encrypted) != expected["sha256"]:
+        raise RuntimeError("encrypted dump checksum mismatch")
+    if encrypted.stat().st_size != expected["bytes"]:
+        raise RuntimeError("encrypted dump size mismatch")
+    if decrypt_and_check(encrypted, args.identity) != expected["plaintext_sha256"]:
+        raise RuntimeError("decrypted dump checksum mismatch")
+    print(f"verified {bundle}")
+
+
+def parser() -> argparse.ArgumentParser:
+    result = argparse.ArgumentParser()
+    commands = result.add_subparsers(required=True)
+    create = commands.add_parser("export")
+    create.add_argument("--database-url", required=True)
+    create.add_argument("--media", required=True, type=Path)
+    create.add_argument("--installation-id", required=True)
+    create.add_argument("--recipient", required=True)
+    create.add_argument("--identity", required=True, type=Path)
+    create.add_argument("--application-version", required=True)
+    create.add_argument("--schema-version", required=True, type=int)
+    create.set_defaults(action=export)
+    check = commands.add_parser("verify")
+    check.add_argument("--bundle", required=True, type=Path)
+    check.add_argument("--identity", required=True, type=Path)
+    check.set_defaults(action=verify)
+    return result
+
+
+def main() -> int:
+    try:
+        args = parser().parse_args()
+        args.action(args)
+        return 0
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError, RuntimeError) as error:
+        print(f"scribe backup error: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
