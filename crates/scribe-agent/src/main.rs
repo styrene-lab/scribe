@@ -152,7 +152,7 @@ async fn run_migrate(args: &[String]) -> anyhow::Result<()> {
         DatabaseConfig::parse(args, std::env::var("SCRIBE_DATABASE_URL").ok())?.database_url;
     let (mut client, connection) =
         tokio_postgres::connect(&database_url, tokio_postgres::NoTls).await?;
-    let connection_task = tokio::spawn(async move { connection.await });
+    let connection_task = tokio::spawn(connection);
     let version = scribe::persistence::migrate(&mut client).await?;
     drop(client);
     connection_task.await??;
