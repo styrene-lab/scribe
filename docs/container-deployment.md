@@ -20,9 +20,24 @@ podman build \
   --file Containerfile .
 ```
 
-On a target with a different architecture, change `--platform` explicitly. CI
-should publish immutable semver and `sha-<revision>` tags, then deploy by digest;
-it should not overwrite a published tag.
+On a target with a different architecture, change `--platform` explicitly. The
+release workflow at `.github/workflows/release-image.yml` publishes
+`linux/amd64` and `linux/arm64` images only from strict `vMAJOR.MINOR.PATCH`
+tags. It emits immutable semver and `sha-<full revision>` tags, records the
+manifest digest, generates an SPDX JSON SBOM, fails on fixable High/Critical
+vulnerabilities, and keylessly signs then verifies the digest with GitHub OIDC.
+Deployments must pin the resulting digest rather than either tag.
+
+A release is initiated by pushing a new, never-reused tag after the commit has
+passed normal review:
+
+```bash
+git tag -s v0.1.0 -m "Scribe v0.1.0"
+git push origin v0.1.0
+```
+
+Published tags are immutable. If a release workflow fails after publication,
+fix the cause and issue a new patch version; do not move or overwrite the tag.
 
 ## Migrate before starting the service
 
