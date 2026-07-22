@@ -55,8 +55,11 @@ podman run --rm \
 ```
 
 The image runs as numeric UID/GID `10001:10001`, contains no shell entrypoint,
-and requires no writable application volume. Provider credentials must likewise
-be injected at runtime through the Hub secret substrate.
+and requires no writable application volume. On `SIGTERM` or `SIGINT`, the
+service stops accepting new connections and allows active HTTP connections 30
+seconds to drain before failing the process; override this bound with
+`--shutdown-timeout-seconds`. Provider credentials must likewise be injected at
+runtime through the Hub secret substrate.
 
 ## Probes
 

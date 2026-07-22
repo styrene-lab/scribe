@@ -1,5 +1,8 @@
 mod extension;
 
+use std::future::Future;
+use std::time::Duration;
+
 use omegon_extension::Extension;
 use styrene_secrets::ExposeSecret;
 
@@ -118,6 +121,7 @@ fn print_help() {
     println!("  scribe-agent --rpc               Run as omegon extension (explicit)");
     println!("  scribe-agent --mcp               Run as MCP server (Claude Code, Cursor, etc.)");
     println!("  scribe-agent serve [--listen ADDR] [--database-url URL]");
+    println!("                     [--shutdown-timeout-seconds SECONDS]");
     println!("                                   Run the canonical HTTP read service");
     println!("  scribe-agent migrate [--database-url URL]");
     println!("                                   Apply PostgreSQL migrations and exit");
@@ -209,20 +213,84 @@ async fn run_server(args: &[String]) -> anyhow::Result<()> {
     );
     let listener = tokio::net::TcpListener::bind(&config.listen).await?;
     tracing::info!(address = %config.listen, "scribe HTTP service ready");
-    axum::serve(listener, app).await?;
-    Ok(())
+    serve_with_shutdown(listener, app, shutdown_signal(), config.shutdown_timeout).await
+}
+
+async fn serve_with_shutdown<F>(
+    listener: tokio::net::TcpListener,
+    app: axum::Router,
+    shutdown: F,
+    shutdown_timeout: Duration,
+) -> anyhow::Result<()>
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
+    let mut server_task = tokio::spawn(async move {
+        axum::serve(listener, app)
+            .with_graceful_shutdown(async move {
+                let _ = shutdown_rx.await;
+            })
+            .await
+    });
+
+    tokio::select! {
+        result = &mut server_task => {
+            result??;
+            return Ok(());
+        }
+        () = shutdown => {}
+    }
+
+    let _ = shutdown_tx.send(());
+    match tokio::time::timeout(shutdown_timeout, &mut server_task).await {
+        Ok(result) => {
+            result??;
+            Ok(())
+        }
+        Err(_) => {
+            server_task.abort();
+            anyhow::bail!(
+                "HTTP server did not drain within {} seconds",
+                shutdown_timeout.as_secs()
+            )
+        }
+    }
+}
+
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("failed to install SIGTERM handler");
+        tokio::select! {
+            result = tokio::signal::ctrl_c() => {
+                result.expect("failed to install Ctrl-C handler");
+            }
+            _ = terminate.recv() => {}
+        }
+    }
+
+    #[cfg(not(unix))]
+    tokio::signal::ctrl_c()
+        .await
+        .expect("failed to install Ctrl-C handler");
+
+    tracing::info!("shutdown signal received; draining HTTP connections");
 }
 
 #[derive(Debug, PartialEq, Eq)]
 struct ServeConfig {
     listen: String,
     database_url: String,
+    shutdown_timeout: Duration,
 }
 
 impl ServeConfig {
     fn parse(args: &[String], database_url_env: Option<String>) -> anyhow::Result<Self> {
         let mut listen = "127.0.0.1:3000".to_owned();
         let mut database_url = database_url_env;
+        let mut shutdown_timeout = Duration::from_secs(30);
         let mut index = 0;
         while index < args.len() {
             match args[index].as_str() {
@@ -241,6 +309,17 @@ impl ServeConfig {
                             .ok_or_else(|| anyhow::anyhow!("--database-url requires a URL"))?,
                     );
                 }
+                "--shutdown-timeout-seconds" => {
+                    index += 1;
+                    let seconds = args
+                        .get(index)
+                        .ok_or_else(|| {
+                            anyhow::anyhow!("--shutdown-timeout-seconds requires a positive integer")
+                        })?
+                        .parse::<u64>()?;
+                    anyhow::ensure!(seconds > 0, "--shutdown-timeout-seconds must be positive");
+                    shutdown_timeout = Duration::from_secs(seconds);
+                }
                 unknown => anyhow::bail!("unknown serve argument: {unknown}"),
             }
             index += 1;
@@ -250,6 +329,7 @@ impl ServeConfig {
         Ok(Self {
             listen,
             database_url,
+            shutdown_timeout,
         })
     }
 }
@@ -434,6 +514,7 @@ mod tests {
         let config = ServeConfig::parse(&[], Some("postgresql://db/scribe".into())).unwrap();
         assert_eq!(config.listen, "127.0.0.1:3000");
         assert_eq!(config.database_url, "postgresql://db/scribe");
+        assert_eq!(config.shutdown_timeout, Duration::from_secs(30));
     }
 
     #[test]
@@ -444,18 +525,56 @@ mod tests {
                 "0.0.0.0:8080",
                 "--database-url",
                 "postgresql://override/scribe",
+                "--shutdown-timeout-seconds",
+                "12",
             ]),
             Some("postgresql://environment/scribe".into()),
         )
         .unwrap();
         assert_eq!(config.listen, "0.0.0.0:8080");
         assert_eq!(config.database_url, "postgresql://override/scribe");
+        assert_eq!(config.shutdown_timeout, Duration::from_secs(12));
     }
 
     #[test]
     fn serve_config_rejects_missing_values_and_unknown_arguments() {
         assert!(ServeConfig::parse(&args(&["--listen"]), Some("db".into())).is_err());
         assert!(ServeConfig::parse(&args(&["--database-url"]), None).is_err());
+        assert!(ServeConfig::parse(
+            &args(&["--shutdown-timeout-seconds", "0"]),
+            Some("db".into())
+        )
+        .is_err());
+        assert!(ServeConfig::parse(
+            &args(&["--shutdown-timeout-seconds", "invalid"]),
+            Some("db".into())
+        )
+        .is_err());
         assert!(ServeConfig::parse(&args(&["--unknown"]), Some("db".into())).is_err());
+    }
+
+    #[tokio::test]
+    async fn server_stops_after_shutdown_signal() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
+        let server = tokio::spawn(serve_with_shutdown(
+            listener,
+            axum::Router::new().route("/health", axum::routing::get(|| async { "ok" })),
+            async move {
+                let _ = shutdown_rx.await;
+            },
+            Duration::from_secs(1),
+        ));
+
+        let stream = tokio::net::TcpStream::connect(address).await.unwrap();
+        stream.writable().await.unwrap();
+        shutdown_tx.send(()).unwrap();
+
+        tokio::time::timeout(Duration::from_secs(1), server)
+            .await
+            .expect("server did not stop")
+            .unwrap()
+            .unwrap();
     }
 }
