@@ -94,3 +94,52 @@ Readiness requires a compatible schema and a bounded PostgreSQL query. Provider
 outages do not remove readiness; they are reported as degraded source health.
 Do not expose probes, migrations, or administrative diagnostics through the
 public provider-webhook route.
+
+## Hub Kubernetes package
+
+The Kustomize base in `deploy/kubernetes/base` provides the v0.x single-replica
+Hub workload:
+
+- a `Recreate` Scribe Deployment with fixed non-root identity, read-only root
+  filesystem, dropped capabilities, runtime-default seccomp, explicit resource
+  bounds, and a 45-second termination grace period;
+- startup, readiness, and liveness probes against the internal health contract;
+- a dedicated migration Job using the separate `scribe-migrator` database
+  secret;
+- a cluster-internal Service and a one-replica disruption budget;
+- required scheduling onto a node labeled `styrene.dev/hub-node=true`;
+- default-deny networking plus explicit Gateway ingress and DNS, PostgreSQL,
+  Forgejo, and Signum egress.
+
+The manifests deliberately do not create Secrets. The Hub secret controller or
+operator must provide:
+
+- `scribe-runtime`, key `database-url`, containing the least-privilege runtime
+  PostgreSQL URL;
+- `scribe-migrator`, key `database-url`, containing the short-lived migration
+  role URL.
+
+Before applying, replace the placeholder in `kustomization.yaml` with the
+release manifest digest and review the namespace/pod labels and ports against
+the actual Hub installation. Network policies are installation-specific: this
+base fails closed when those labels do not match and does not enable arbitrary
+internet egress for external GitHub access.
+
+```bash
+DIGEST=sha256:<release-manifest-digest>
+sed "s#sha256:REPLACE_WITH_RELEASE_DIGEST#${DIGEST}#" \
+  deploy/kubernetes/base/kustomization.yaml | kubectl kustomize - >/tmp/scribe.yaml
+kubectl apply --server-side --dry-run=server -f /tmp/scribe.yaml
+```
+
+Deployment order is operationally significant:
+
+1. Verify the pre-migration backup and the two database Secrets.
+2. Render a digest-pinned manifest.
+3. Apply and wait for the migration Job to complete.
+4. Apply the Deployment, Service, disruption budget, and network policies.
+5. Wait for readiness and run local-state plus reconciliation smoke checks.
+
+Do not blindly re-apply a completed Job with the same name. Delete/recreate it or
+use a release-specific Job name so Kubernetes executes each migration exactly
+once per rollout.

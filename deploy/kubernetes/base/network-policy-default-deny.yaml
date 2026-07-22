@@ -1,0 +1,11 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: scribe-default-deny
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: scribe
+  policyTypes:
+    - Ingress
+    - Egress

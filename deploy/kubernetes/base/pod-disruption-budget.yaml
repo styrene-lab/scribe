@@ -1,0 +1,12 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: scribe
+  labels:
+    app.kubernetes.io/name: scribe
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: scribe
+      app.kubernetes.io/component: api
