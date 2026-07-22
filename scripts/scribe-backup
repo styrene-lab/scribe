@@ -39,15 +39,16 @@ def sha256(path: Path) -> str:
 
 def mount_properties(media: Path) -> tuple[str, str, str]:
     result = subprocess.run(
-        [require_tool("findmnt"), "--noheadings", "--output", "FSTYPE,LABEL,SOURCE", "--target", str(media)],
+        [require_tool("findmnt"), "--json", "--output", "FSTYPE,LABEL,SOURCE", "--target", str(media)],
         check=True,
         capture_output=True,
         text=True,
     )
-    fields = result.stdout.strip().split(maxsplit=2)
-    if len(fields) != 3:
+    filesystems = json.loads(result.stdout).get("filesystems", [])
+    if len(filesystems) != 1:
         raise RuntimeError("could not determine media filesystem, label, and device")
-    return fields[0], fields[1], fields[2]
+    filesystem = filesystems[0]
+    return filesystem["fstype"], filesystem.get("label") or "", filesystem["source"]
 
 
 def validate_media(media: Path, installation_id: str) -> Path:
