@@ -1,0 +1,70 @@
+services:
+  postgres:
+    image: docker.io/library/postgres:15-alpine
+    environment:
+      POSTGRES_USER: scribe
+      POSTGRES_PASSWORD: scribe-drill
+      POSTGRES_DB: scribe
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U scribe -d scribe"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks: [drill]
+
+  forgejo:
+    image: codeberg.org/forgejo/forgejo:11-rootless
+    environment:
+      USER_UID: "1000"
+      USER_GID: "1000"
+      FORGEJO__database__DB_TYPE: sqlite3
+      FORGEJO__security__INSTALL_LOCK: "true"
+      FORGEJO__service__DISABLE_REGISTRATION: "true"
+      FORGEJO__server__ROOT_URL: http://forgejo:3000/
+      FORGEJO__server__SSH_DOMAIN: forgejo
+      FORGEJO__server__DISABLE_SSH: "true"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://127.0.0.1:3000/api/healthz"]
+      interval: 2s
+      timeout: 2s
+      retries: 60
+    ports:
+      - "127.0.0.1::3000"
+    volumes:
+      - forgejo-data:/var/lib/gitea
+      - forgejo-config:/etc/gitea
+    networks: [drill]
+
+  scribe:
+    build:
+      context: ../..
+      dockerfile: Containerfile
+    image: localhost/scribe-drill:latest
+    command: ["serve", "--listen", "0.0.0.0:3000"]
+    environment:
+      SCRIBE_DATABASE_URL: postgresql://scribe:scribe-drill@postgres:5432/scribe
+      STYRENE_SECRET_SCRIBE_DRILL_FORGEJO_TOKEN: ${SCRIBE_DRILL_FORGEJO_TOKEN:?run deploy/drill/run-drill.sh}
+      RUST_LOG: info
+      STYRENE_SECRET_DIR: /run/secrets
+    depends_on:
+      postgres:
+        condition: service_healthy
+      forgejo:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1::3000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [drill]
+
+volumes:
+  postgres-data:
+  forgejo-data:
+  forgejo-config:
+
+networks:
+  drill:
+    internal: false
