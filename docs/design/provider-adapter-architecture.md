@@ -96,7 +96,7 @@ Forgejo uses REST in v0.1. GitHub also begins with REST because the issue slice,
 
 ## Resolved decisions
 
-- Forgejo issues are the sole v0.1 adapter implementation target; GitHub support follows dogfood but conforms to the same behavior contract.
+- GitHub issues are the initial deployment-backed adapter target. Forgejo conforms to the same behavior contract and becomes an enabled target when a Forgejo installation exists.
 - The stable contract is provider-open and behavior-specific rather than an enum closed to Forgejo/GitHub.
 - Non-issue provider objects remain deep links/deferrals until a named vertical slice requires them.
 - Capabilities are versioned at installation and repository scope and are never treated as live mutation authorization.

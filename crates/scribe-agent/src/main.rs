@@ -145,7 +145,16 @@ async fn run_server(args: &[String]) -> anyhow::Result<()> {
     let runtime = scribe::postgres_read::PostgresReadRuntime::connect(&config.database_url).await?;
     runtime.verify_ready().await?;
     let service = Arc::new(scribe::read_service::ReadService::new(runtime.reader()));
-    let app = scribe::http_api::router(service);
+    let refresher = Arc::new(
+        scribe::postgres_refresh::PostgresRepositoryRefresher::connect(
+            &config.database_url,
+            Arc::new(scribe::postgres_refresh::StyreneCredentialResolver),
+        )
+        .await?,
+    );
+    let app = scribe::http_api::router_with_state(
+        scribe::http_api::HttpApiState::new(service).with_refresher(refresher),
+    );
     let listener = tokio::net::TcpListener::bind(&config.listen).await?;
     tracing::info!(address = %config.listen, "scribe HTTP service ready");
     axum::serve(listener, app).await?;

@@ -2,39 +2,49 @@
 
 use std::sync::Arc;
 
+use crate::postgres_refresh::{ManualRefreshError, RepositoryRefresher};
+use crate::projection_query::ProjectionCursor;
+use crate::read_contract::{ReadClient, ReadScope, WorkDetailResponseDto, WorkListDto};
+use crate::read_service::{ListWorkRequest, ReadService, ReadUseCaseError, WorkProjectionReader};
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
 use styrene_work_model::WorkspaceId;
 use uuid::Uuid;
-
-use crate::projection_query::ProjectionCursor;
-use crate::read_contract::{ReadClient, ReadScope, WorkDetailResponseDto, WorkListDto};
-use crate::read_service::{ListWorkRequest, ReadService, ReadUseCaseError, WorkProjectionReader};
 
 const SUBJECT_HEADER: &str = "x-scribe-subject";
 const CAPABILITIES_HEADER: &str = "x-scribe-capabilities";
 
 pub struct HttpApiState<R> {
     service: Arc<ReadService<R>>,
+    refresher: Option<Arc<dyn RepositoryRefresher>>,
 }
 
 impl<R> Clone for HttpApiState<R> {
     fn clone(&self) -> Self {
         Self {
             service: Arc::clone(&self.service),
+            refresher: self.refresher.clone(),
         }
     }
 }
 
 impl<R> HttpApiState<R> {
     pub fn new(service: Arc<ReadService<R>>) -> Self {
-        Self { service }
+        Self {
+            service,
+            refresher: None,
+        }
+    }
+
+    pub fn with_refresher(mut self, refresher: Arc<dyn RepositoryRefresher>) -> Self {
+        self.refresher = Some(refresher);
+        self
     }
 }
 
@@ -70,6 +80,13 @@ pub fn router<R>(service: Arc<ReadService<R>>) -> Router
 where
     R: WorkProjectionReader + 'static,
 {
+    router_with_state(HttpApiState::new(service))
+}
+
+pub fn router_with_state<R>(state: HttpApiState<R>) -> Router
+where
+    R: WorkProjectionReader + 'static,
+{
     Router::new()
         .route(
             "/api/v1/workspaces/{workspace_id}/work-items",
@@ -79,7 +96,11 @@ where
             "/api/v1/workspaces/{workspace_id}/work-items/{work_item_id}",
             get(get_work_item::<R>),
         )
-        .with_state(HttpApiState::new(service))
+        .route(
+            "/api/v1/workspaces/{workspace_id}/repositories/{repository_binding_id}/refresh",
+            post(refresh_repository_binding::<R>),
+        )
+        .with_state(state)
 }
 
 async fn list_work_items<R>(
@@ -128,6 +149,35 @@ where
 {
     let scope = read_scope(workspace_id, &headers, query.include_body)?;
     Ok(Json(state.service.get_work(&scope, &work_item_id).await?))
+}
+
+async fn refresh_repository_binding<R>(
+    State(state): State<HttpApiState<R>>,
+    Path((workspace_id, repository_binding_id)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> Result<Json<crate::reconciliation::RefreshReport>, ApiError>
+where
+    R: WorkProjectionReader,
+{
+    require_subject(&headers)?;
+    let refresher = state
+        .refresher
+        .as_ref()
+        .ok_or_else(|| ApiError::unavailable("repository refresh is not configured"))?;
+    let report = refresher
+        .refresh(workspace_id, repository_binding_id)
+        .await
+        .map_err(ApiError::from_refresh)?;
+    Ok(Json(report))
+}
+
+fn require_subject(headers: &HeaderMap) -> Result<(), ApiError> {
+    headers
+        .get(SUBJECT_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| !value.trim().is_empty())
+        .map(|_| ())
+        .ok_or_else(|| ApiError::unauthorized("missing authenticated subject"))
 }
 
 fn read_scope(
@@ -183,6 +233,30 @@ impl ApiError {
     }
     fn bad_request(message: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_REQUEST, "invalid_request", message)
+    }
+    fn unavailable(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, "unavailable", message)
+    }
+    fn from_refresh(error: ManualRefreshError) -> Self {
+        match error {
+            ManualRefreshError::BindingNotFound => Self::new(
+                StatusCode::NOT_FOUND,
+                "repository_binding_not_found",
+                error.to_string(),
+            ),
+            ManualRefreshError::UnsupportedProvider(_) => Self::bad_request(error.to_string()),
+            ManualRefreshError::CredentialUnavailable(_) => Self::new(
+                StatusCode::FAILED_DEPENDENCY,
+                "credential_unavailable",
+                error.to_string(),
+            ),
+            ManualRefreshError::InvalidSource(_) => Self::bad_request(error.to_string()),
+            ManualRefreshError::Database(_) | ManualRefreshError::Refresh(_) => Self::new(
+                StatusCode::BAD_GATEWAY,
+                "refresh_failed",
+                "repository refresh failed",
+            ),
+        }
     }
 }
 

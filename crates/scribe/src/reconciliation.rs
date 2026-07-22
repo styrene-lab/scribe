@@ -43,7 +43,7 @@ impl RepositoryRefreshBinding {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct RefreshReport {
     pub run_id: Uuid,
     pub pages_fetched: u32,
@@ -109,14 +109,21 @@ impl RefreshError {
 
 #[async_trait]
 pub trait ObservationSink: Send + Sync {
-    async fn begin(&self, binding: &RepositoryRefreshBinding, run_id: Uuid) -> Result<(), RefreshError>;
+    async fn begin(
+        &self,
+        binding: &RepositoryRefreshBinding,
+        run_id: Uuid,
+    ) -> Result<(), RefreshError>;
     async fn persist(
         &self,
         binding: &RepositoryRefreshBinding,
         issue: &ForgeIssue,
     ) -> Result<(bool, bool), RefreshError>;
-    async fn succeed(&self, binding: &RepositoryRefreshBinding, report: &RefreshReport)
-        -> Result<(), RefreshError>;
+    async fn succeed(
+        &self,
+        binding: &RepositoryRefreshBinding,
+        report: &RefreshReport,
+    ) -> Result<(), RefreshError>;
     async fn fail(
         &self,
         binding: &RepositoryRefreshBinding,
@@ -137,7 +144,11 @@ impl PostgresObservationSink {
 
 #[async_trait]
 impl ObservationSink for PostgresObservationSink {
-    async fn begin(&self, binding: &RepositoryRefreshBinding, run_id: Uuid) -> Result<(), RefreshError> {
+    async fn begin(
+        &self,
+        binding: &RepositoryRefreshBinding,
+        run_id: Uuid,
+    ) -> Result<(), RefreshError> {
         let client = self.client.lock().await;
         client
             .execute(
@@ -310,7 +321,10 @@ mod tests {
     use std::collections::VecDeque;
     use std::sync::Mutex as StdMutex;
 
-    use crate::forge::{CreateIssue, CreateRepo, CreateWebhook, ForgeEndpoint, ForgeKind, ForgeLabel, ForgeMilestone, ForgeRepo, ForgeResult, ForgeWebhook, IssueState, UpdateIssue};
+    use crate::forge::{
+        CreateIssue, CreateRepo, CreateWebhook, ForgeEndpoint, ForgeKind, ForgeLabel,
+        ForgeMilestone, ForgeRepo, ForgeResult, ForgeWebhook, IssueState, UpdateIssue,
+    };
 
     use super::*;
 
@@ -322,20 +336,59 @@ mod tests {
 
     #[async_trait]
     impl ForgeClient for FakeForge {
-        fn kind(&self) -> ForgeKind { ForgeKind::Forgejo }
-        fn endpoint(&self) -> &ForgeEndpoint { &self.endpoint }
-        async fn list_issues(&self, _: &str, _: &str, opts: &ListOpts) -> ForgeResult<Vec<ForgeIssue>> {
-            self.requested.lock().unwrap().push((opts.page.unwrap(), opts.per_page.unwrap()));
+        fn kind(&self) -> ForgeKind {
+            ForgeKind::Forgejo
+        }
+        fn endpoint(&self) -> &ForgeEndpoint {
+            &self.endpoint
+        }
+        async fn list_issues(
+            &self,
+            _: &str,
+            _: &str,
+            opts: &ListOpts,
+        ) -> ForgeResult<Vec<ForgeIssue>> {
+            self.requested
+                .lock()
+                .unwrap()
+                .push((opts.page.unwrap(), opts.per_page.unwrap()));
             self.pages.lock().unwrap().pop_front().unwrap()
         }
-        async fn get_issue(&self, _: &str, _: &str, _: u64) -> ForgeResult<ForgeIssue> { unimplemented!() }
-        async fn create_issue(&self, _: &str, _: &str, _: &CreateIssue) -> ForgeResult<ForgeIssue> { unimplemented!() }
-        async fn update_issue(&self, _: &str, _: &str, _: u64, _: &UpdateIssue) -> ForgeResult<ForgeIssue> { unimplemented!() }
-        async fn list_labels(&self, _: &str, _: &str) -> ForgeResult<Vec<ForgeLabel>> { unimplemented!() }
-        async fn list_milestones(&self, _: &str, _: &str) -> ForgeResult<Vec<ForgeMilestone>> { unimplemented!() }
-        async fn list_repos(&self, _: &str) -> ForgeResult<Vec<ForgeRepo>> { unimplemented!() }
-        async fn create_repo(&self, _: &str, _: &CreateRepo) -> ForgeResult<ForgeRepo> { unimplemented!() }
-        async fn create_webhook(&self, _: &str, _: &str, _: &CreateWebhook) -> ForgeResult<ForgeWebhook> { unimplemented!() }
+        async fn get_issue(&self, _: &str, _: &str, _: u64) -> ForgeResult<ForgeIssue> {
+            unimplemented!()
+        }
+        async fn create_issue(&self, _: &str, _: &str, _: &CreateIssue) -> ForgeResult<ForgeIssue> {
+            unimplemented!()
+        }
+        async fn update_issue(
+            &self,
+            _: &str,
+            _: &str,
+            _: u64,
+            _: &UpdateIssue,
+        ) -> ForgeResult<ForgeIssue> {
+            unimplemented!()
+        }
+        async fn list_labels(&self, _: &str, _: &str) -> ForgeResult<Vec<ForgeLabel>> {
+            unimplemented!()
+        }
+        async fn list_milestones(&self, _: &str, _: &str) -> ForgeResult<Vec<ForgeMilestone>> {
+            unimplemented!()
+        }
+        async fn list_repos(&self, _: &str) -> ForgeResult<Vec<ForgeRepo>> {
+            unimplemented!()
+        }
+        async fn create_repo(&self, _: &str, _: &CreateRepo) -> ForgeResult<ForgeRepo> {
+            unimplemented!()
+        }
+        async fn create_webhook(
+            &self,
+            _: &str,
+            _: &str,
+            _: &CreateWebhook,
+        ) -> ForgeResult<ForgeWebhook> {
+            unimplemented!()
+        }
     }
 
     #[derive(Default)]
@@ -348,51 +401,107 @@ mod tests {
 
     #[async_trait]
     impl ObservationSink for FakeSink {
-        async fn begin(&self, _: &RepositoryRefreshBinding, run_id: Uuid) -> Result<(), RefreshError> {
-            self.begun.lock().unwrap().push(run_id); Ok(())
+        async fn begin(
+            &self,
+            _: &RepositoryRefreshBinding,
+            run_id: Uuid,
+        ) -> Result<(), RefreshError> {
+            self.begun.lock().unwrap().push(run_id);
+            Ok(())
         }
-        async fn persist(&self, _: &RepositoryRefreshBinding, issue: &ForgeIssue) -> Result<(bool, bool), RefreshError> {
-            self.persisted.lock().unwrap().push(issue.number); Ok((true, true))
+        async fn persist(
+            &self,
+            _: &RepositoryRefreshBinding,
+            issue: &ForgeIssue,
+        ) -> Result<(bool, bool), RefreshError> {
+            self.persisted.lock().unwrap().push(issue.number);
+            Ok((true, true))
         }
-        async fn succeed(&self, _: &RepositoryRefreshBinding, report: &RefreshReport) -> Result<(), RefreshError> {
-            self.succeeded.lock().unwrap().push(report.clone()); Ok(())
+        async fn succeed(
+            &self,
+            _: &RepositoryRefreshBinding,
+            report: &RefreshReport,
+        ) -> Result<(), RefreshError> {
+            self.succeeded.lock().unwrap().push(report.clone());
+            Ok(())
         }
-        async fn fail(&self, _: &RepositoryRefreshBinding, run_id: Uuid, error: &RefreshError) -> Result<(), RefreshError> {
-            self.failed.lock().unwrap().push((run_id, error.code())); Ok(())
+        async fn fail(
+            &self,
+            _: &RepositoryRefreshBinding,
+            run_id: Uuid,
+            error: &RefreshError,
+        ) -> Result<(), RefreshError> {
+            self.failed.lock().unwrap().push((run_id, error.code()));
+            Ok(())
         }
     }
 
     fn binding() -> RepositoryRefreshBinding {
         RepositoryRefreshBinding {
-            workspace_id: Uuid::new_v4(), installation_id: Uuid::new_v4(),
-            source_id: SourceId::new("forgejo-source").unwrap(), repository_binding_id: Uuid::new_v4(),
-            forge_kind: "forgejo".into(), owner: "styrene-lab".into(), repository: "scribe".into(),
+            workspace_id: Uuid::new_v4(),
+            installation_id: Uuid::new_v4(),
+            source_id: SourceId::new("forgejo-source").unwrap(),
+            repository_binding_id: Uuid::new_v4(),
+            forge_kind: "forgejo".into(),
+            owner: "styrene-lab".into(),
+            repository: "scribe".into(),
         }
     }
 
     fn issue(number: u64, updated_at: DateTime<Utc>) -> ForgeIssue {
-        ForgeIssue { number, title: format!("issue {number}"), body: String::new(), state: IssueState::Open,
-            labels: vec![], milestone: None, assignees: vec![], author_id: None, author: None,
-            raw_state: Some("open".into()), tombstone: None, created_at: updated_at,
-            updated_at, closed_at: None, url: format!("https://forge/issues/{number}") }
+        ForgeIssue {
+            number,
+            title: format!("issue {number}"),
+            body: String::new(),
+            state: IssueState::Open,
+            labels: vec![],
+            milestone: None,
+            assignees: vec![],
+            author_id: None,
+            author: None,
+            raw_state: Some("open".into()),
+            tombstone: None,
+            created_at: updated_at,
+            updated_at,
+            closed_at: None,
+            url: format!("https://forge/issues/{number}"),
+        }
     }
 
     fn forge(pages: Vec<ForgeResult<Vec<ForgeIssue>>>) -> FakeForge {
-        FakeForge { endpoint: ForgeEndpoint { id: "test".into(), kind: ForgeKind::Forgejo,
-            base_url: "https://forge".into(), token_secret: None }, pages: StdMutex::new(pages.into()),
-            requested: StdMutex::new(vec![]) }
+        FakeForge {
+            endpoint: ForgeEndpoint {
+                id: "test".into(),
+                kind: ForgeKind::Forgejo,
+                base_url: "https://forge".into(),
+                token_secret: None,
+            },
+            pages: StdMutex::new(pages.into()),
+            requested: StdMutex::new(vec![]),
+        }
     }
 
     #[tokio::test]
     async fn refresh_paginates_persists_and_records_success() {
         let now = Utc::now();
         let first: Vec<_> = (1..=100).map(|number| issue(number, now)).collect();
-        let provider = forge(vec![Ok(first), Ok(vec![issue(101, now + chrono::Duration::seconds(1))])]);
+        let provider = forge(vec![
+            Ok(first),
+            Ok(vec![issue(101, now + chrono::Duration::seconds(1))]),
+        ]);
         let sink = FakeSink::default();
-        let report = refresh_repository(&provider, &sink, &binding()).await.unwrap();
+        let report = refresh_repository(&provider, &sink, &binding())
+            .await
+            .unwrap();
         assert_eq!((report.pages_fetched, report.issues_seen), (2, 101));
-        assert_eq!((report.observations_inserted, report.projections_advanced), (101, 101));
-        assert_eq!(provider.requested.lock().unwrap().as_slice(), &[(1, 100), (2, 100)]);
+        assert_eq!(
+            (report.observations_inserted, report.projections_advanced),
+            (101, 101)
+        );
+        assert_eq!(
+            provider.requested.lock().unwrap().as_slice(),
+            &[(1, 100), (2, 100)]
+        );
         assert_eq!(sink.succeeded.lock().unwrap().len(), 1);
         assert!(sink.failed.lock().unwrap().is_empty());
     }
@@ -401,7 +510,9 @@ mod tests {
     async fn provider_failure_records_failure_without_success() {
         let provider = forge(vec![Err(ForgeError::Network("offline".into()))]);
         let sink = FakeSink::default();
-        let error = refresh_repository(&provider, &sink, &binding()).await.unwrap_err();
+        let error = refresh_repository(&provider, &sink, &binding())
+            .await
+            .unwrap_err();
         assert_eq!(error.code(), "provider_network");
         assert!(sink.persisted.lock().unwrap().is_empty());
         assert!(sink.succeeded.lock().unwrap().is_empty());
@@ -410,7 +521,9 @@ mod tests {
 
     #[test]
     fn rate_limit_has_distinct_run_status_and_summaries_are_bounded() {
-        let error = RefreshError::Forge(ForgeError::RateLimited { reset_at: "later".into() });
+        let error = RefreshError::Forge(ForgeError::RateLimited {
+            reset_at: "later".into(),
+        });
         assert_eq!(error.failure_status(), RefreshFailureStatus::RateLimited);
         let long = RefreshError::Forge(ForgeError::Network("x".repeat(700)));
         assert_eq!(bounded_summary(&long).chars().count(), 512);

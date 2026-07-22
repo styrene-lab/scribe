@@ -39,7 +39,7 @@ Convert the design program into an evidence-driven delivery sequence with explic
 
 ## Delivery decision
 
-The first vertical slice is **Forgejo-first, read-only, single-workspace, and issue-focused**, deployed as one Scribe service with an embedded browser UI and PostgreSQL state on Styrene Hub.
+The first vertical slice is **GitHub-first by deployment evidence, read-only, single-workspace, and issue-focused**, deployed as one Scribe service with an embedded browser UI and PostgreSQL state on Styrene Hub. The provider boundary remains shared with Forgejo, which becomes an enabled deployment target only after an actual Forgejo installation exists.
 
 It proves this complete path:
 
@@ -65,19 +65,19 @@ Use the Styrene Forge workspace itself:
 - Primary persona: maintainer coordinating a cross-repository delivery
 - Primary job: identify the engagement’s current issues, blocked/stale work, source freshness, and native location without visiting each repository separately
 
-The fixture must include seeded Forgejo issues because the public GitHub repositories currently have no Scribe or Styrene Work issues. Acceptance cannot depend on an empty-state demo.
+The fixture must include seeded provider issues, and the live smoke path uses GitHub when suitable repository issues exist. Acceptance cannot depend on an empty-state demo or on an undeployed Forgejo instance.
 
 ### Slice acceptance criteria
 
-1. A workspace administrator can configure one Forgejo installation and bind the three repositories without storing a raw token in application tables.
+1. A workspace administrator can configure one GitHub installation and bind the three repositories without storing a raw token in application tables.
 2. Reconciliation is idempotent, paginated, bounded by timeout, and records per-source success, failure, cursor/watermark, observed time, and rate-limit state.
 3. Provider issues retain native ID, URL, state, author/assignee identity, labels, revision evidence, and repository authority in `styrene-work` observations.
 4. Restarting Scribe rebuilds or restores the same current projection without duplicating observations.
 5. The API returns a workspace-scoped engagement view and stable paginated work query with explicit source freshness and warnings.
-6. The Workbench shows Attention and Engagement detail, including why each item is highlighted, and links to Forgejo for native operations.
-7. With a read-only delegated grant, Omegon can reach back through Scribe's MCP server to list the engagement, retrieve bounded work context, explain freshness/attention, and obtain canonical Scribe/Forgejo links without receiving issue bodies or unrestricted workspace dumps.
+6. The Workbench shows Attention and Engagement detail, including why each item is highlighted, and links to GitHub for native operations.
+7. With a read-only delegated grant, Omegon can reach back through Scribe's MCP server to list the engagement, retrieve bounded work context, explain freshness/attention, and obtain canonical Scribe/provider links without receiving issue bodies or unrestricted workspace dumps.
 8. The HTTP and MCP representations pass conformance fixtures for identity, freshness, redaction, pagination, and authorization; both invoke the same application policy boundary.
-9. A Forgejo outage preserves last-known-good data, marks it stale in HTTP and MCP, and does not present an empty workspace as current truth.
+9. A provider outage preserves last-known-good data, marks it stale in HTTP and MCP, and does not present an empty workspace as current truth.
 10. Revoking repository or MCP-grant access removes data from subsequent authorized projections and searchable/tool output within a measured bound.
 11. Backup and restore reproduce the workspace, installation metadata, engagement bindings, observations, and projection on the Hub deployment.
 12. Logs and metrics expose correlation IDs and health without leaking issue bodies, repository credentials, webhook payloads, private titles, MCP arguments, or tool results.
@@ -98,7 +98,7 @@ No bulk, cross-authority, assignment, relation, comment, or mirroring mutation s
 
 ### Explicit v0.1 exclusions
 
-- GitHub and GitLab ingestion
+- Additional forge providers beyond the deployment-backed GitHub slice and the existing deployment-gated Forgejo adapter
 - Pull requests, reviews, checks, releases, and deployments
 - Perpetual bidirectional issue synchronization and Git repository mirroring
 - Markplane mutation from Scribe; the first Markplane integration is a read-only repository source
@@ -116,13 +116,13 @@ No bulk, cross-authority, assignment, relation, comment, or mirroring mutation s
 | 0 | Legacy disposition and product boundary | No unidentified consumer blocks a clean break; obsolete Codex path leaves default build. |
 | 1 | Minimal upstream contracts | Concrete authority/installation identity, workspace scope, actor refs, tombstones, revision and source freshness fixtures in `styrene-work`. |
 | 2 | Domain and PostgreSQL | Workspace, installation, binding, engagement, observation, cursor, and projection migrations with isolation/restart tests. |
-| 3 | Forgejo observation | Seeded fixture reconciles idempotently; stale/outage/access-revocation cases pass. |
+| 3 | Provider observation | A GitHub-backed seeded fixture reconciles idempotently through the shared provider contract; stale/outage/access-revocation cases pass without requiring a Forgejo deployment. |
 | 4 | Read API, MCP, and projection | Stable HTTP query/cursor behavior, deterministic attention reasons, bounded MCP resources/tools, delegation, and HTTP↔MCP conformance pass contract tests. |
 | 5 | Browser slice | Primary workflow passes responsive/accessibility E2E tests against realistic seeded data. |
 | 6 | Hub dogfood | Backup/restore, restart, upgrade, metrics, and degraded-source drill pass on Brutus. |
 | 7 | Guarded mutation | One issue-state command passes conflict, timeout, replay, permission, and reconciliation tests. |
 
-GitHub support begins only after Gate 6. Markplane becomes the next source adapter after Hub dogfood because it proves cross-authority composition rather than merely adding another forge. Permanent bidirectional synchronization is outside the product strategy; bounded migration importers or one-way downstream bridges are added only for evidenced engagements.
+GitHub observation is the initial deployment-backed adapter because the Styrene repositories currently live there. Forgejo remains supported by the same adapter contract but does not gate dogfood until an installation exists. Markplane becomes the next source adapter after Hub dogfood because it proves cross-authority composition rather than merely adding another forge. Permanent bidirectional synchronization is outside the product strategy; bounded migration importers or one-way downstream bridges are added only for evidenced engagements.
 
 ### Gate prerequisites now fixed
 
@@ -133,22 +133,22 @@ GitHub support begins only after Gate 6. Markplane becomes the next source adapt
 ### Post-dogfood order
 
 1. Add a read-only Markplane source for the default branch of bound repositories.
-2. Show Markplane tasks/epics and Forgejo issues together without merging authority.
+2. Show Markplane tasks/epics and provider issues together without merging authority.
 3. Add explicit Scribe-owned relations between those objects and engagements.
 4. Prove one guarded Forgejo issue-state mutation.
-5. Add GitHub observation only when external upstream coordination becomes an active team need.
+5. Enable live Forgejo observation when a Forgejo installation exists and its adapter passes the shared provider conformance suite.
 6. Add a bounded migration importer or optional one-way downstream bridge only when an active engagement supplies concrete source data, destination needs, and an owner outside Scribe core.
 
 No item in this order implies hosted SaaS, multi-tenant billing, enterprise identity, or distributed workers.
 
 ## Resolved decisions
 
-- Forgejo-first and read-only is the initial slice.
+- GitHub-first and read-only is the initial deployed slice; Forgejo remains a supported provider target but is deployment-gated.
 - The first UI workflow is Attention → Engagement → native issue; the corresponding agent workflow is read-only MCP reach-back to the same engagement projection.
 - `scribe`, `styrene-work`, and `styrene-hub` form the initial cross-repo fixture.
 - The service is a modular monolith with one small PostgreSQL primary on Hub.
 - Provider mutation is separately gated and begins with one issue-state transition.
-- GitHub ingestion is not a v0.1 requirement; perpetual bidirectional synchronization is not a product goal.
+- Additional forge breadth is not a v0.1 requirement; perpetual bidirectional synchronization is not a product goal.
 - Gate 1's bounded `styrene-work` schema is the only upstream blocker for the read-only slice; broader work and mutation contracts follow evidence.
 - Provider mutation remains disabled until Gate 7 passes and an administrator explicitly enables the installation capability.
 - The clean break is authorized against audited state; any later-discovered non-empty legacy database uses an offline one-way importer rather than a compatibility runtime.
