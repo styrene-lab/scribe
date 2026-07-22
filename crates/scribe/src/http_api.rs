@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use crate::work_command::{RequestedState, WorkCommandError, WorkCommandResult, WorkCommander};
 use crate::postgres_refresh::{ManualRefreshError, RepositoryRefresher};
 use crate::projection_query::ProjectionCursor;
 use crate::read_contract::{ReadClient, ReadScope, WorkDetailResponseDto, WorkListDto};
@@ -23,6 +24,7 @@ const CAPABILITIES_HEADER: &str = "x-scribe-capabilities";
 pub struct HttpApiState<R> {
     service: Arc<ReadService<R>>,
     refresher: Option<Arc<dyn RepositoryRefresher>>,
+    commander: Option<Arc<dyn WorkCommander>>,
 }
 
 impl<R> Clone for HttpApiState<R> {
@@ -30,6 +32,7 @@ impl<R> Clone for HttpApiState<R> {
         Self {
             service: Arc::clone(&self.service),
             refresher: self.refresher.clone(),
+            commander: self.commander.clone(),
         }
     }
 }
@@ -39,11 +42,17 @@ impl<R> HttpApiState<R> {
         Self {
             service,
             refresher: None,
+            commander: None,
         }
     }
 
     pub fn with_refresher(mut self, refresher: Arc<dyn RepositoryRefresher>) -> Self {
         self.refresher = Some(refresher);
+        self
+    }
+
+    pub fn with_commander(mut self, commander: Arc<dyn WorkCommander>) -> Self {
+        self.commander = Some(commander);
         self
     }
 }
@@ -63,6 +72,11 @@ pub struct ListWorkQuery {
 pub struct DetailQuery {
     #[serde(default)]
     pub include_body: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SetStateRequest {
+    state: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -97,6 +111,10 @@ where
         .route(
             "/api/v1/workspaces/{workspace_id}/work-items/{work_item_id}",
             get(get_work_item::<R>),
+        )
+        .route(
+            "/api/v1/workspaces/{workspace_id}/work-items/{work_item_id}/commands/set-state",
+            post(set_work_item_state::<R>),
         )
         .route(
             "/api/v1/workspaces/{workspace_id}/repositories/{repository_binding_id}/refresh",
@@ -174,6 +192,49 @@ where
 {
     let scope = read_scope(workspace_id, &headers, query.include_body)?;
     Ok(Json(state.service.get_work(&scope, &work_item_id).await?))
+}
+
+async fn set_work_item_state<R>(
+    State(state): State<HttpApiState<R>>,
+    Path((workspace_id, work_item_id)): Path<(String, Uuid)>,
+    headers: HeaderMap,
+    Json(request): Json<SetStateRequest>,
+) -> Result<Json<WorkCommandResult>, ApiError>
+where
+    R: WorkProjectionReader,
+{
+    let subject = require_capability(&headers, "work:state:set")?;
+    let requested = RequestedState::parse(&request.state).map_err(ApiError::from_command)?;
+    let workspace_id = Uuid::parse_str(&workspace_id)
+        .map_err(|_| ApiError::bad_request("workspace_id must be a UUID"))?;
+    let commander = state
+        .commander
+        .as_ref()
+        .ok_or_else(|| ApiError::unavailable("work commands are not configured"))?;
+    Ok(Json(
+        commander
+            .set_state(workspace_id, work_item_id, subject, requested)
+            .await
+            .map_err(ApiError::from_command)?,
+    ))
+}
+
+fn require_capability<'a>(headers: &'a HeaderMap, required: &str) -> Result<&'a str, ApiError> {
+    let subject = headers
+        .get(SUBJECT_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| ApiError::unauthorized("missing authenticated subject"))?;
+    let permitted = headers
+        .get(CAPABILITIES_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .split(',')
+        .any(|capability| capability.trim() == required);
+    if !permitted {
+        return Err(ApiError::forbidden(format!("{required} capability is required")));
+    }
+    Ok(subject)
 }
 
 async fn refresh_repository_binding<R>(
@@ -261,6 +322,30 @@ impl ApiError {
     }
     fn unavailable(message: impl Into<String>) -> Self {
         Self::new(StatusCode::SERVICE_UNAVAILABLE, "unavailable", message)
+    }
+    fn from_command(error: WorkCommandError) -> Self {
+        match error {
+            WorkCommandError::NotFound => Self::new(
+                StatusCode::NOT_FOUND,
+                "work_item_not_found",
+                error.to_string(),
+            ),
+            WorkCommandError::UnsupportedProvider(_) | WorkCommandError::InvalidState(_) => {
+                Self::bad_request(error.to_string())
+            }
+            WorkCommandError::CredentialUnavailable(_) => Self::new(
+                StatusCode::FAILED_DEPENDENCY,
+                "credential_unavailable",
+                error.to_string(),
+            ),
+            WorkCommandError::Database(_)
+            | WorkCommandError::Provider(_)
+            | WorkCommandError::Refresh(_) => Self::new(
+                StatusCode::BAD_GATEWAY,
+                "work_command_failed",
+                "authoritative work command failed",
+            ),
+        }
     }
     fn from_refresh(error: ManualRefreshError) -> Self {
         match error {
@@ -388,6 +473,61 @@ mod tests {
         .unwrap()
         .item;
         Arc::new(ReadService::new(MemoryReader { item }))
+    }
+
+    #[derive(Clone)]
+    struct MemoryCommander;
+
+    #[async_trait]
+    impl WorkCommander for MemoryCommander {
+        async fn set_state(
+            &self,
+            _workspace_id: Uuid,
+            work_item_id: Uuid,
+            actor_subject: &str,
+            state: RequestedState,
+        ) -> Result<WorkCommandResult, WorkCommandError> {
+            assert_eq!(actor_subject, "user:recovery-operator");
+            Ok(WorkCommandResult {
+                audit_event_id: Uuid::nil(),
+                work_item_id,
+                state: state.as_str(),
+                refresh_run_id: Uuid::nil(),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn set_state_requires_subject_and_capability_then_dispatches() {
+        let service = fixture();
+        let workspace_id = Uuid::new_v4();
+        let item_id = Uuid::new_v4();
+        let app = router_with_state(
+            HttpApiState::new(service).with_commander(Arc::new(MemoryCommander)),
+        );
+        let uri = format!(
+            "/api/v1/workspaces/{workspace_id}/work-items/{item_id}/commands/set-state"
+        );
+        let request = || Request::builder().method("POST").uri(&uri)
+            .header("content-type", "application/json")
+            .body(Body::from(r#"{"state":"closed"}"#)).unwrap();
+        assert_eq!(app.clone().oneshot(request()).await.unwrap().status(), StatusCode::UNAUTHORIZED);
+        let forbidden = Request::builder().method("POST").uri(&uri)
+            .header("content-type", "application/json")
+            .header(SUBJECT_HEADER, "user:recovery-operator")
+            .body(Body::from(r#"{"state":"closed"}"#)).unwrap();
+        assert_eq!(app.clone().oneshot(forbidden).await.unwrap().status(), StatusCode::FORBIDDEN);
+        let permitted = Request::builder().method("POST").uri(&uri)
+            .header("content-type", "application/json")
+            .header(SUBJECT_HEADER, "user:recovery-operator")
+            .header(CAPABILITIES_HEADER, "work:state:set")
+            .body(Body::from(r#"{"state":"closed"}"#)).unwrap();
+        let response = app.oneshot(permitted).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["work_item_id"], item_id.to_string());
+        assert_eq!(body["state"], "closed");
     }
 
     #[tokio::test]

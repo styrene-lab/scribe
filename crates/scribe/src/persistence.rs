@@ -13,13 +13,22 @@ pub struct Migration {
     pub sql: &'static str,
 }
 
-pub const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "initial_authority",
-    minimum_app_version: env!("CARGO_PKG_VERSION"),
-    rollback_safe: false,
-    sql: include_str!("../migrations/0001_initial_authority.sql"),
-}];
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "initial_authority",
+        minimum_app_version: env!("CARGO_PKG_VERSION"),
+        rollback_safe: false,
+        sql: include_str!("../migrations/0001_initial_authority.sql"),
+    },
+    Migration {
+        version: 2,
+        name: "work_command_audit",
+        minimum_app_version: env!("CARGO_PKG_VERSION"),
+        rollback_safe: false,
+        sql: include_str!("../migrations/0002_work_command_audit.sql"),
+    },
+];
 
 #[derive(Debug, thiserror::Error)]
 pub enum MigrationError {

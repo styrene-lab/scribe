@@ -210,6 +210,26 @@ that public tables exist, and writes timestamped JSON evidence only after all
 steps pass. The database itself must be created and designated disposable by the
 operator or recovery controller; the command never drops or creates databases.
 
+The authenticated mutation route is:
+
+```text
+POST /api/v1/workspaces/<workspace-uuid>/work-items/<work-item-uuid>/commands/set-state
+X-Scribe-Subject: <authenticated-subject>
+X-Scribe-Capabilities: work:state:set
+Content-Type: application/json
+
+{"state":"closed"}
+```
+
+The gateway must remove any client-supplied `X-Scribe-*` identity headers and
+inject trusted values only after Signum authentication and authorization. Scribe
+rejects missing subjects and capabilities. It resolves the projected item back
+to its enabled Forge installation, mutates the provider, refreshes the repository
+projection, and appends `work_command_audit_events`. It never edits the local
+projection as a substitute for provider authority. Provider failures and
+post-mutation refresh failures are also audited without storing credentials or
+issue content.
+
 The evidence proves a guarded database restore and basic catalog integrity. A
 full quarterly drill still requires the application-level authenticate → view →
 mutate → audit → reconcile checks and operator sign-off.
