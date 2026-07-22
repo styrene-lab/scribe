@@ -32,6 +32,10 @@ pub type Result<T> = std::result::Result<T, ReadUseCaseError>;
 
 #[async_trait]
 pub trait WorkProjectionReader: Send + Sync {
+    async fn ready(&self) -> std::result::Result<(), String> {
+        Ok(())
+    }
+
     async fn list(
         &self,
         workspace_id: &WorkspaceId,
@@ -58,6 +62,10 @@ where
 {
     pub fn new(reader: R) -> Self {
         Self { reader }
+    }
+
+    pub async fn ready(&self) -> Result<()> {
+        self.reader.ready().await.map_err(ReadUseCaseError::Store)
     }
 
     pub async fn list_work(

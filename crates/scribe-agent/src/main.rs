@@ -15,6 +15,13 @@ async fn main() {
             }
         }
 
+        Some("migrate") => {
+            if let Err(error) = run_migrate(&args[2..]).await {
+                eprintln!("scribe migration error: {error:#}");
+                std::process::exit(1);
+            }
+        }
+
         Some("setup") => {
             if let Err(e) = run_setup().await {
                 eprintln!("scribe setup error: {e:#}");
@@ -112,6 +119,8 @@ fn print_help() {
     println!("  scribe-agent --mcp               Run as MCP server (Claude Code, Cursor, etc.)");
     println!("  scribe-agent serve [--listen ADDR] [--database-url URL]");
     println!("                                   Run the canonical HTTP read service");
+    println!("  scribe-agent migrate [--database-url URL]");
+    println!("                                   Apply PostgreSQL migrations and exit");
     println!("  scribe-agent setup               Interactive first-time setup");
     println!("  scribe-agent auth <forge>        Authenticate with a forge (github, forgejo)");
     println!("  scribe-agent token-status        Show stored authentication tokens");
@@ -136,6 +145,49 @@ fn print_help() {
     println!("  1. omegon extension install https://github.com/styrene-lab/scribe");
     println!("  2. scribe-agent setup");
     println!("  3. Ask your agent to list issues or sync");
+}
+
+async fn run_migrate(args: &[String]) -> anyhow::Result<()> {
+    let database_url =
+        DatabaseConfig::parse(args, std::env::var("SCRIBE_DATABASE_URL").ok())?.database_url;
+    let (mut client, connection) =
+        tokio_postgres::connect(&database_url, tokio_postgres::NoTls).await?;
+    let connection_task = tokio::spawn(async move { connection.await });
+    let version = scribe::persistence::migrate(&mut client).await?;
+    drop(client);
+    connection_task.await??;
+    println!("Scribe PostgreSQL schema is at version {version}");
+    Ok(())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct DatabaseConfig {
+    database_url: String,
+}
+
+impl DatabaseConfig {
+    fn parse(args: &[String], database_url_env: Option<String>) -> anyhow::Result<Self> {
+        let mut database_url = database_url_env;
+        let mut index = 0;
+        while index < args.len() {
+            match args[index].as_str() {
+                "--database-url" => {
+                    index += 1;
+                    database_url = Some(
+                        args.get(index)
+                            .cloned()
+                            .ok_or_else(|| anyhow::anyhow!("--database-url requires a URL"))?,
+                    );
+                }
+                unknown => anyhow::bail!("unknown migrate argument: {unknown}"),
+            }
+            index += 1;
+        }
+        Ok(Self {
+            database_url: database_url
+                .ok_or_else(|| anyhow::anyhow!("set SCRIBE_DATABASE_URL or pass --database-url"))?,
+        })
+    }
 }
 
 async fn run_server(args: &[String]) -> anyhow::Result<()> {
@@ -344,6 +396,31 @@ mod tests {
 
     fn args(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| (*value).to_owned()).collect()
+    }
+
+    #[test]
+    fn migrate_config_requires_database_url_and_rejects_unknown_arguments() {
+        assert!(DatabaseConfig::parse(&[], None).is_err());
+        assert!(DatabaseConfig::parse(&args(&["--unknown"]), Some("db".into())).is_err());
+    }
+
+    #[test]
+    fn migrate_config_accepts_environment_and_explicit_override() {
+        assert_eq!(
+            DatabaseConfig::parse(&[], Some("postgresql://environment/scribe".into()))
+                .unwrap()
+                .database_url,
+            "postgresql://environment/scribe"
+        );
+        assert_eq!(
+            DatabaseConfig::parse(
+                &args(&["--database-url", "postgresql://override/scribe"]),
+                Some("postgresql://environment/scribe".into()),
+            )
+            .unwrap()
+            .database_url,
+            "postgresql://override/scribe"
+        );
     }
 
     #[test]

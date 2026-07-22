@@ -24,6 +24,23 @@ impl PostgresProjectionReader {
 
 #[async_trait]
 impl WorkProjectionReader for PostgresProjectionReader {
+    async fn ready(&self) -> Result<(), String> {
+        let database = persistence::current_version(&*self.client)
+            .await
+            .map_err(|error| error.to_string())?;
+        let supported = persistence::latest_version();
+        if database != supported {
+            return Err(format!(
+                "database schema version {database} does not match supported version {supported}"
+            ));
+        }
+        self.client
+            .simple_query("SELECT 1")
+            .await
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    }
+
     async fn list(
         &self,
         workspace_id: &WorkspaceId,

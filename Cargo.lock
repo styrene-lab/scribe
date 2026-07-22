@@ -1734,6 +1734,7 @@ dependencies = [
  "serde_json",
  "styrene-secrets",
  "tokio",
+ "tokio-postgres",
  "tracing",
  "uuid",
 ]

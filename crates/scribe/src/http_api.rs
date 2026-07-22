@@ -88,6 +88,8 @@ where
     R: WorkProjectionReader + 'static,
 {
     Router::new()
+        .route("/health/live", get(liveness))
+        .route("/health/ready", get(readiness::<R>))
         .route(
             "/api/v1/workspaces/{workspace_id}/work-items",
             get(list_work_items::<R>),
@@ -101,6 +103,29 @@ where
             post(refresh_repository_binding::<R>),
         )
         .with_state(state)
+}
+
+#[derive(Debug, Serialize)]
+struct HealthResponse {
+    status: &'static str,
+}
+
+async fn liveness() -> Json<HealthResponse> {
+    Json(HealthResponse { status: "live" })
+}
+
+async fn readiness<R>(
+    State(state): State<HttpApiState<R>>,
+) -> Result<Json<HealthResponse>, ApiError>
+where
+    R: WorkProjectionReader,
+{
+    state
+        .service
+        .ready()
+        .await
+        .map_err(|_| ApiError::unavailable("read service is not ready"))?;
+    Ok(Json(HealthResponse { status: "ready" }))
 }
 
 async fn list_work_items<R>(
@@ -363,6 +388,22 @@ mod tests {
         .unwrap()
         .item;
         Arc::new(ReadService::new(MemoryReader { item }))
+    }
+
+    #[tokio::test]
+    async fn health_endpoints_are_public_and_report_ready() {
+        for (path, expected) in [("/health/live", "live"), ("/health/ready", "ready")] {
+            let response = router(fixture())
+                .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = to_bytes(response.into_body(), 1024).await.unwrap();
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(&body).unwrap()["status"],
+                expected
+            );
+        }
     }
 
     #[tokio::test]
