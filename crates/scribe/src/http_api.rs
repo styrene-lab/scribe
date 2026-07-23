@@ -21,6 +21,11 @@ use uuid::Uuid;
 const SUBJECT_HEADER: &str = "x-scribe-subject";
 const CAPABILITIES_HEADER: &str = "x-scribe-capabilities";
 
+// Temporary trusted-gateway scaffold only. These headers are not the Styrene
+// Identity contract and must never be accepted directly from an external
+// client. Production integration is Signum bearer-token validation; see
+// docs/styrene-identity-boundary.md.
+
 pub struct HttpApiState<R> {
     service: Arc<ReadService<R>>,
     refresher: Option<Arc<dyn RepositoryRefresher>>,

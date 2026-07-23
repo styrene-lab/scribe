@@ -254,3 +254,14 @@ script that updates the local Kustomize base and renders it. It does not apply t
 a cluster: release publication and deployment remain separate authority
 boundaries. Review the rendered diff, commit the digest change, then use the
 server-side dry-run and migration sequence above.
+
+## Identity boundary
+
+The `X-Scribe-Subject` and `X-Scribe-Capabilities` headers used by the current
+HTTP scaffold are not the canonical Styrene Identity contract. They are safe
+only on the private gateway hop where client-supplied copies are stripped.
+Production authentication must validate Signum OIDC bearer tokens and preserve
+the token `sub` (the Styrene identity hash) as the audit actor. Do not derive a
+parallel Scribe identity or map Forgejo account IDs into subjects. The complete
+non-drift constraints and the unresolved shared authorization decision are in
+[`styrene-identity-boundary.md`](styrene-identity-boundary.md).
