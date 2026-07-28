@@ -2,11 +2,15 @@
 
 use std::sync::Arc;
 
-use crate::work_command::{RequestedState, WorkCommandError, WorkCommandResult, WorkCommander};
+use crate::authorization::{
+    AuthenticatedPrincipal, AuthorizationContext, AuthorizationDecision, AuthorizationRequest,
+    Authorizer, DelegationCeilingAuthorizer, WorkAction, WorkResource,
+};
 use crate::postgres_refresh::{ManualRefreshError, RepositoryRefresher};
 use crate::projection_query::ProjectionCursor;
 use crate::read_contract::{ReadClient, ReadScope, WorkDetailResponseDto, WorkListDto};
 use crate::read_service::{ListWorkRequest, ReadService, ReadUseCaseError, WorkProjectionReader};
+use crate::work_command::{RequestedState, WorkCommandError, WorkCommandResult, WorkCommander};
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
@@ -30,6 +34,7 @@ pub struct HttpApiState<R> {
     service: Arc<ReadService<R>>,
     refresher: Option<Arc<dyn RepositoryRefresher>>,
     commander: Option<Arc<dyn WorkCommander>>,
+    authorizer: Arc<dyn Authorizer>,
 }
 
 impl<R> Clone for HttpApiState<R> {
@@ -38,6 +43,7 @@ impl<R> Clone for HttpApiState<R> {
             service: Arc::clone(&self.service),
             refresher: self.refresher.clone(),
             commander: self.commander.clone(),
+            authorizer: self.authorizer.clone(),
         }
     }
 }
@@ -48,6 +54,7 @@ impl<R> HttpApiState<R> {
             service,
             refresher: None,
             commander: None,
+            authorizer: Arc::new(DelegationCeilingAuthorizer),
         }
     }
 
@@ -58,6 +65,11 @@ impl<R> HttpApiState<R> {
 
     pub fn with_commander(mut self, commander: Arc<dyn WorkCommander>) -> Self {
         self.commander = Some(commander);
+        self
+    }
+
+    pub fn with_authorizer(mut self, authorizer: Arc<dyn Authorizer>) -> Self {
+        self.authorizer = authorizer;
         self
     }
 }
@@ -160,7 +172,12 @@ async fn list_work_items<R>(
 where
     R: WorkProjectionReader,
 {
-    let scope = read_scope(workspace_id, &headers, query.include_body)?;
+    let scope = read_scope(
+        workspace_id,
+        &headers,
+        query.include_body,
+        state.authorizer.as_ref(),
+    )?;
     let cursor = match (query.cursor_updated_at, query.cursor_id) {
         (Some(updated_at), Some(id)) => Some(ProjectionCursor { updated_at, id }),
         (None, None) => None,
@@ -195,7 +212,12 @@ async fn get_work_item<R>(
 where
     R: WorkProjectionReader,
 {
-    let scope = read_scope(workspace_id, &headers, query.include_body)?;
+    let scope = read_scope(
+        workspace_id,
+        &headers,
+        query.include_body,
+        state.authorizer.as_ref(),
+    )?;
     Ok(Json(state.service.get_work(&scope, &work_item_id).await?))
 }
 
@@ -208,7 +230,13 @@ async fn set_work_item_state<R>(
 where
     R: WorkProjectionReader,
 {
-    let subject = require_capability(&headers, "work:state:set")?;
+    let principal = principal_from_headers(&headers)?;
+    authorize(
+        state.authorizer.as_ref(),
+        &principal,
+        WorkAction::SetState,
+        WorkResource::work_item(workspace_id.clone(), work_item_id.to_string()),
+    )?;
     let requested = RequestedState::parse(&request.state).map_err(ApiError::from_command)?;
     let workspace_id = Uuid::parse_str(&workspace_id)
         .map_err(|_| ApiError::bad_request("workspace_id must be a UUID"))?;
@@ -218,28 +246,49 @@ where
         .ok_or_else(|| ApiError::unavailable("work commands are not configured"))?;
     Ok(Json(
         commander
-            .set_state(workspace_id, work_item_id, subject, requested)
+            .set_state(
+                workspace_id,
+                work_item_id,
+                principal.subject.as_str(),
+                requested,
+            )
             .await
             .map_err(ApiError::from_command)?,
     ))
 }
 
-fn require_capability<'a>(headers: &'a HeaderMap, required: &str) -> Result<&'a str, ApiError> {
+fn principal_from_headers(headers: &HeaderMap) -> Result<AuthenticatedPrincipal, ApiError> {
     let subject = headers
         .get(SUBJECT_HEADER)
         .and_then(|value| value.to_str().ok())
         .filter(|value| !value.trim().is_empty())
         .ok_or_else(|| ApiError::unauthorized("missing authenticated subject"))?;
-    let permitted = headers
+    let delegated_scopes = headers
         .get(CAPABILITIES_HEADER)
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default()
         .split(',')
-        .any(|capability| capability.trim() == required);
-    if !permitted {
-        return Err(ApiError::forbidden(format!("{required} capability is required")));
+        .map(str::trim)
+        .filter(|scope| !scope.is_empty());
+    AuthenticatedPrincipal::new(subject, delegated_scopes)
+        .map_err(|error| ApiError::unauthorized(error.to_string()))
+}
+
+fn authorize(
+    authorizer: &dyn Authorizer,
+    principal: &AuthenticatedPrincipal,
+    action: WorkAction,
+    resource: WorkResource,
+) -> Result<(), ApiError> {
+    match authorizer.authorize(&AuthorizationRequest {
+        principal,
+        action,
+        resource,
+        context: AuthorizationContext::default(),
+    }) {
+        AuthorizationDecision::Allow => Ok(()),
+        AuthorizationDecision::Deny { message, .. } => Err(ApiError::forbidden(message)),
     }
-    Ok(subject)
 }
 
 async fn refresh_repository_binding<R>(
@@ -250,7 +299,13 @@ async fn refresh_repository_binding<R>(
 where
     R: WorkProjectionReader,
 {
-    require_subject(&headers)?;
+    let principal = principal_from_headers(&headers)?;
+    authorize(
+        state.authorizer.as_ref(),
+        &principal,
+        WorkAction::RefreshRepository,
+        WorkResource::repository(workspace_id.to_string(), repository_binding_id.to_string()),
+    )?;
     let refresher = state
         .refresher
         .as_ref()
@@ -262,36 +317,24 @@ where
     Ok(Json(report))
 }
 
-fn require_subject(headers: &HeaderMap) -> Result<(), ApiError> {
-    headers
-        .get(SUBJECT_HEADER)
-        .and_then(|value| value.to_str().ok())
-        .filter(|value| !value.trim().is_empty())
-        .map(|_| ())
-        .ok_or_else(|| ApiError::unauthorized("missing authenticated subject"))
-}
-
 fn read_scope(
     workspace_id: String,
     headers: &HeaderMap,
     include_body: bool,
+    authorizer: &dyn Authorizer,
 ) -> Result<ReadScope, ApiError> {
-    headers
-        .get(SUBJECT_HEADER)
-        .and_then(|value| value.to_str().ok())
-        .filter(|value| !value.trim().is_empty())
-        .ok_or_else(|| ApiError::unauthorized("missing authenticated subject"))?;
-    let may_read_body = headers
-        .get(CAPABILITIES_HEADER)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or_default()
-        .split(',')
-        .any(|capability| capability.trim() == "work:body:read");
-    if include_body && !may_read_body {
-        return Err(ApiError::forbidden(
-            "work:body:read capability is required to include bodies",
-        ));
-    }
+    let principal = principal_from_headers(headers)?;
+    let action = if include_body {
+        WorkAction::ReadBody
+    } else {
+        WorkAction::Read
+    };
+    authorize(
+        authorizer,
+        &principal,
+        action,
+        WorkResource::workspace(workspace_id.clone()),
+    )?;
     let workspace_id = WorkspaceId::new(workspace_id)
         .map_err(|error| ApiError::bad_request(format!("invalid workspace id: {error}")))?;
     Ok(ReadScope {
@@ -507,26 +550,41 @@ mod tests {
         let service = fixture();
         let workspace_id = Uuid::new_v4();
         let item_id = Uuid::new_v4();
-        let app = router_with_state(
-            HttpApiState::new(service).with_commander(Arc::new(MemoryCommander)),
+        let app =
+            router_with_state(HttpApiState::new(service).with_commander(Arc::new(MemoryCommander)));
+        let uri =
+            format!("/api/v1/workspaces/{workspace_id}/work-items/{item_id}/commands/set-state");
+        let request = || {
+            Request::builder()
+                .method("POST")
+                .uri(&uri)
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"state":"closed"}"#))
+                .unwrap()
+        };
+        assert_eq!(
+            app.clone().oneshot(request()).await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
         );
-        let uri = format!(
-            "/api/v1/workspaces/{workspace_id}/work-items/{item_id}/commands/set-state"
-        );
-        let request = || Request::builder().method("POST").uri(&uri)
-            .header("content-type", "application/json")
-            .body(Body::from(r#"{"state":"closed"}"#)).unwrap();
-        assert_eq!(app.clone().oneshot(request()).await.unwrap().status(), StatusCode::UNAUTHORIZED);
-        let forbidden = Request::builder().method("POST").uri(&uri)
+        let forbidden = Request::builder()
+            .method("POST")
+            .uri(&uri)
             .header("content-type", "application/json")
             .header(SUBJECT_HEADER, "user:recovery-operator")
-            .body(Body::from(r#"{"state":"closed"}"#)).unwrap();
-        assert_eq!(app.clone().oneshot(forbidden).await.unwrap().status(), StatusCode::FORBIDDEN);
-        let permitted = Request::builder().method("POST").uri(&uri)
+            .body(Body::from(r#"{"state":"closed"}"#))
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(forbidden).await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
+        let permitted = Request::builder()
+            .method("POST")
+            .uri(&uri)
             .header("content-type", "application/json")
             .header(SUBJECT_HEADER, "user:recovery-operator")
             .header(CAPABILITIES_HEADER, "work:state:set")
-            .body(Body::from(r#"{"state":"closed"}"#)).unwrap();
+            .body(Body::from(r#"{"state":"closed"}"#))
+            .unwrap();
         let response = app.oneshot(permitted).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();

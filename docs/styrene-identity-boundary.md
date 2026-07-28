@@ -33,6 +33,19 @@ Scribe's production HTTP boundary must accept a bearer access token and validate
 
 The validated `sub` becomes the actor subject. Scribe must not accept an externally supplied subject header as identity evidence.
 
+## Authorization contract freeze
+
+Scribe owns a narrow authorization seam in `crates/scribe/src/authorization.rs`:
+
+- Authentication adapters supply an `AuthenticatedPrincipal` containing only a canonical subject and delegated OAuth scopes.
+- OAuth scopes such as `work:body:read` and `work:state:set` are delegation ceilings, not final resource authorization decisions.
+- HTTP handlers request typed `WorkAction` decisions against a `WorkResource` through the local `Authorizer` trait.
+- The transitional `DelegationCeilingAuthorizer` preserves current behavior while the resource-policy API settles.
+- A future adapter may map `WorkAction`, `WorkResource`, and `AuthorizationContext` to `styrene-policy`; handlers must not import or construct upstream policy types directly.
+- Signum profile roles and signed roster entries must not be treated as Scribe resource-policy decisions.
+
+A future adapter owns any mapping from these typed actions to the upstream policy vocabulary. Scribe deliberately does not freeze candidate `styrene-policy` action strings while that contract is evolving.
+
 Authorization is a separate contract. Scribe currently uses local capability names (`work:body:read` and `work:state:set`), but Signum does not currently issue those capabilities. Until Styrene defines the canonical role/scope-to-capability mapping, Scribe must not encode a guessed mapping into token parsing. The mapping belongs in a shared Styrene authorization contract or in an explicitly configured Hub policy layer whose decision is cryptographically bound to the validated subject and request.
 
 ## Current temporary scaffold
