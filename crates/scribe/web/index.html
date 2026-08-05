@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Scribe Workbench</title>
+  <link rel="stylesheet" href="/workbench/assets/app.css">
+  <script src="/workbench/assets/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/workbench" aria-label="Scribe Workbench home">
+      <span class="brand-mark" aria-hidden="true">S</span>
+      <span><strong>Scribe</strong><small>Workbench</small></span>
+    </a>
+    <label class="search">
+      <span class="sr-only">Search work</span>
+      <input id="search" type="search" placeholder="Search visible work…" autocomplete="off">
+    </label>
+    <button id="refresh" class="button secondary" type="button">Refresh</button>
+  </header>
+
+  <main class="shell">
+    <aside class="sidebar" aria-label="Workspace filters">
+      <p class="eyebrow">Workspace</p>
+      <h1 id="workspace-name">Loading…</h1>
+      <nav class="filters" aria-label="Lifecycle">
+        <button type="button" class="filter active" data-filter="all">All work <span id="count-all">0</span></button>
+        <button type="button" class="filter" data-filter="open">Open <span id="count-open">0</span></button>
+        <button type="button" class="filter" data-filter="closed">Closed <span id="count-closed">0</span></button>
+      </nav>
+      <section class="source-card" aria-labelledby="source-heading">
+        <p class="eyebrow" id="source-heading">Source status</p>
+        <p id="freshness">Waiting for projection</p>
+      </section>
+    </aside>
+
+    <section class="work-column" aria-labelledby="work-heading">
+      <div class="section-heading">
+        <div><p class="eyebrow">Attention</p><h2 id="work-heading">Current work</h2></div>
+        <span id="visible-count" class="count">0 items</span>
+      </div>
+      <div id="notice" class="notice" role="status" hidden></div>
+      <ol id="work-list" class="work-list" aria-live="polite"></ol>
+      <button id="load-more" class="button secondary wide" type="button" hidden>Load more</button>
+    </section>
+
+    <aside id="detail" class="detail empty" aria-labelledby="detail-title">
+      <p class="eyebrow">Work item</p>
+      <h2 id="detail-title">Select an item</h2>
+      <p id="detail-meta" class="muted">Choose work from the attention list to inspect it.</p>
+      <div id="detail-body" class="body"></div>
+      <div id="detail-tags" class="tags"></div>
+      <dl id="detail-fields" class="fields"></dl>
+      <div class="actions">
+        <button id="state-command" class="button primary" type="button" hidden></button>
+        <a id="canonical-link" class="button secondary" target="_blank" rel="noopener noreferrer" hidden>Open at source</a>
+      </div>
+    </aside>
+  </main>
+</body>
+</html>

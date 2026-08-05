@@ -1,0 +1,175 @@
+{
+  "version": 1,
+  "theme": "default",
+  "grid": {
+    "cols": 12,
+    "rows": 10,
+    "gap": 12
+  },
+  "cells": [
+    {
+      "id": "header",
+      "x": 0,
+      "y": 0,
+      "w": 12,
+      "h": 1,
+      "content": {
+        "kind": "component",
+        "component": "Frame",
+        "props": {
+          "body": "Search work                                      Freshness: current",
+          "subtitle": "styrene-lab · source-aware project coordination",
+          "title": "Scribe Workbench"
+        },
+        "variant": "accent"
+      }
+    },
+    {
+      "id": "nav",
+      "x": 0,
+      "y": 1,
+      "w": 2,
+      "h": 8,
+      "content": {
+        "kind": "component",
+        "component": "Stack",
+        "props": {
+          "items": [
+            "Attention  7",
+            "All work  24",
+            "Open  18",
+            "Closed  6",
+            "Repositories",
+            "scribe",
+            "styrene-work",
+            "styrene-hub"
+          ],
+          "title": "Workspace"
+        },
+        "variant": "default"
+      }
+    },
+    {
+      "id": "list-head",
+      "x": 2,
+      "y": 1,
+      "w": 6,
+      "h": 2,
+      "content": {
+        "kind": "component",
+        "component": "Frame",
+        "props": {
+          "body": "Filter: Open · All repositories · Fresh and stale",
+          "subtitle": "7 items need review",
+          "title": "Attention"
+        },
+        "variant": "bordered"
+      }
+    },
+    {
+      "id": "item-1",
+      "x": 2,
+      "y": 3,
+      "w": 6,
+      "h": 2,
+      "content": {
+        "kind": "component",
+        "component": "Panel",
+        "props": {
+          "badge": "OPEN · SCRIBE",
+          "body": "Selected · project-management GUI · gate-5",
+          "description": "Forgejo issue · updated 18m ago",
+          "title": "Ship the first useful workbench slice"
+        },
+        "variant": "accent"
+      }
+    },
+    {
+      "id": "item-2",
+      "x": 2,
+      "y": 5,
+      "w": 6,
+      "h": 2,
+      "content": {
+        "kind": "component",
+        "component": "Panel",
+        "props": {
+          "badge": "OPEN · STYRENE-WORK",
+          "body": "contract · work-model",
+          "description": "Forgejo issue · updated 2h ago",
+          "title": "Preserve authority and freshness in projections"
+        },
+        "variant": "default"
+      }
+    },
+    {
+      "id": "item-3",
+      "x": 2,
+      "y": 7,
+      "w": 6,
+      "h": 2,
+      "content": {
+        "kind": "component",
+        "component": "Panel",
+        "props": {
+          "badge": "STALE · STYRENE-HUB",
+          "body": "deployment · recovery",
+          "description": "Last observed 1d ago",
+          "title": "Verify Hub rollout and recovery drill"
+        },
+        "variant": "muted"
+      }
+    },
+    {
+      "id": "detail",
+      "x": 8,
+      "y": 1,
+      "w": 4,
+      "h": 6,
+      "content": {
+        "kind": "component",
+        "component": "Frame",
+        "props": {
+          "body": "Deliver an embedded browser surface for attention, inspection, canonical source navigation, and explicit state changes.\n\nTags: gui, mvp, gate-5\nAssignee: maintainer\nObserved: 18 minutes ago",
+          "subtitle": "Open · Forgejo authority",
+          "title": "Ship the first useful workbench slice"
+        },
+        "variant": "card"
+      }
+    },
+    {
+      "id": "actions",
+      "x": 8,
+      "y": 7,
+      "w": 4,
+      "h": 2,
+      "content": {
+        "kind": "component",
+        "component": "ButtonRow",
+        "props": {
+          "primary": "Close item",
+          "secondary": "Open in Forgejo",
+          "tertiary": "Refresh projection"
+        },
+        "variant": "stacked"
+      }
+    },
+    {
+      "id": "status",
+      "x": 0,
+      "y": 9,
+      "w": 12,
+      "h": 1,
+      "content": {
+        "kind": "component",
+        "component": "TextBlock",
+        "props": {
+          "body": "Last successful reconciliation 18 minutes ago",
+          "eyebrow": "Source status",
+          "heading": "3 repositories · 2 current · 1 stale"
+        },
+        "variant": "caption"
+      }
+    }
+  ]
+}

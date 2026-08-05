@@ -216,11 +216,11 @@ async fn run_server(args: &[String]) -> anyhow::Result<()> {
         )
         .await?,
     );
-    let app = scribe::http_api::router_with_state(
+    let app = scribe::workbench::router().merge(scribe::http_api::router_with_state(
         scribe::http_api::HttpApiState::new(service)
             .with_refresher(refresher)
             .with_commander(commander),
-    );
+    ));
     let listener = tokio::net::TcpListener::bind(&config.listen).await?;
     tracing::info!(address = %config.listen, "scribe HTTP service ready");
     serve_with_shutdown(listener, app, shutdown_signal(), config.shutdown_timeout).await

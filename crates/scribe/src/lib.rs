@@ -19,3 +19,4 @@ pub mod runtime;
 pub mod store;
 pub mod sync;
 pub mod work_command;
+pub mod workbench;
