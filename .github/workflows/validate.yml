@@ -18,6 +18,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v4
+      - name: Check out styrene-work contract dependency
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v4
+        with:
+          repository: styrene-lab/styrene-work
+          ref: b7034d1d8839b8318f5f4cbf2992b6a916ec01c8
+          path: styrene-work
+      - name: Place dependency beside Scribe
+        run: mv styrene-work ../styrene-work
       - uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c # stable
         with:
           toolchain: stable

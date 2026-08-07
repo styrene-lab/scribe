@@ -17,6 +17,7 @@ COPY crates/scribe/Cargo.toml crates/scribe/Cargo.toml
 COPY crates/scribe-agent/Cargo.toml crates/scribe-agent/Cargo.toml
 COPY crates/styrene-forge/src crates/styrene-forge/src
 COPY crates/scribe/src crates/scribe/src
+COPY crates/scribe/web crates/scribe/web
 COPY crates/scribe/migrations crates/scribe/migrations
 COPY crates/scribe-agent/src crates/scribe-agent/src
 
