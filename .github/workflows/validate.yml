@@ -56,6 +56,8 @@ jobs:
           cache-to: type=gha,mode=max
       - name: Render Kubernetes base
         run: kubectl kustomize deploy/kubernetes/base > /tmp/scribe.yaml
+      - name: Test Brutus deployment overlay
+        run: python3 -m unittest scripts/test_brutus_overlay.py
       - name: Validate rendered Kubernetes resources
         run: |
           python3 - <<'PY'

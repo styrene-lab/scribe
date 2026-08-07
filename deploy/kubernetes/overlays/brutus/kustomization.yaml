@@ -1,0 +1,19 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: styrene-hub
+resources:
+  - ../../base
+  - postgres.yaml
+  - scribe-database-secret.yaml
+patches:
+  - path: deployment-patch.yaml
+  - path: migration-job-patch.yaml
+  - path: network-policy-api-ingress-patch.yaml
+  - path: network-policy-egress-patch.yaml
+labels:
+  - pairs:
+      app.kubernetes.io/environment: brutus
+images:
+  - name: ghcr.io/styrene-lab/scribe
+    newName: ghcr.io/styrene-lab/scribe
+    digest: sha256:REPLACE_WITH_RELEASE_DIGEST
