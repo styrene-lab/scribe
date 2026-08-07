@@ -19,6 +19,9 @@ jobs:
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v4
       - uses: dtolnay/rust-toolchain@2c7215f132e9ebf062739d9130488b56d53c060c # stable
+        with:
+          toolchain: stable
+          components: clippy
       - uses: Swatinem/rust-cache@7e35be21c2b94d972b1143087fabc27d7dc881ef # v2
       - run: cargo test --workspace --locked
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -29,6 +32,8 @@ jobs:
     steps:
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v4
       - uses: docker/setup-buildx-action@5b9cf3909b54a280b6df6eee035755eb1f2fd611 # v3
+      - name: Install manifest validation dependencies
+        run: python3 -m pip install --disable-pip-version-check --no-cache-dir PyYAML==6.0.2
       - name: Build production image
         uses: docker/build-push-action@cb941d0b895b09c17fa011d41c411b33c752cf28 # v6
         with:
@@ -44,7 +49,23 @@ jobs:
       - name: Render Kubernetes base
         run: kubectl kustomize deploy/kubernetes/base > /tmp/scribe.yaml
       - name: Validate rendered Kubernetes resources
-        run: kubectl apply --dry-run=client --validate=false -f /tmp/scribe.yaml >/dev/null
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import yaml
+
+          rendered = pathlib.Path("/tmp/scribe.yaml").read_text()
+          documents = [document for document in yaml.safe_load_all(rendered) if document]
+          if not documents:
+              raise SystemExit("kustomize rendered no Kubernetes resources")
+          for index, document in enumerate(documents, start=1):
+              for field in ("apiVersion", "kind", "metadata"):
+                  if field not in document:
+                      raise SystemExit(f"document {index} is missing {field}")
+              if not document["metadata"].get("name"):
+                  raise SystemExit(f"document {index} has no metadata.name")
+          print(f"validated {len(documents)} rendered Kubernetes resources")
+          PY
       - name: Test backup utility
         run: python3 -m unittest scripts/test_scribe_backup.py
       - name: Scan source tree
